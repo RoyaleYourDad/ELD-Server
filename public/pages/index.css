@@ -1,0 +1,399 @@
+/* ==========================================================================
+   INDEX page — status, token registry, build history
+   Owner: pages/index.css (loaded after primitives + shell)
+
+   The page module injects a small <style> block at mount, so every rule here
+   is element-qualified (section.ix-panel, dl.ix-dl, …). That keeps these
+   declarations ahead of the later, class-only block in the cascade without
+   touching index.js.
+
+   Real hooks used:
+     section.ix-panel            status container (aria-label="Index status")
+     dl.ix-dl / dt / dd          status definition grid
+     div.ix-progress*            live build progress (role=progressbar)
+     span.ix-trunc               amber truncated-company list
+     div.ix-inline-error         refresh failure + inline Retry
+     details.ix-history          build-history disclosure
+     pre.ix-pre                  handoff snippet
+     [data-table="registry-tokens"]  tokens table extras
+
+   A small set of semantic `.ix-status*` / `.ix-token*` alias classes is also
+   defined, so the page can adopt them later without another CSS change.
+   Every value comes from tokens.css — no literal color, length or duration.
+   ========================================================================== */
+
+/* ==========================================================================
+   Status panel — bordered surface, definition grid inside
+   ========================================================================== */
+
+.ix-status,
+.ix-status-panel,
+section.ix-panel {
+  min-width: 0;
+  padding: var(--sp-4);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-panel);
+  background: var(--c-surface);
+}
+
+.ix-status-grid,
+dl.ix-dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  padding: var(--sp-0);
+  margin: var(--sp-0);
+  row-gap: var(--sp-2);
+  column-gap: var(--sp-4);
+  min-width: 0;
+}
+
+dt.ix-dt {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh);
+  color: var(--c-text-2);
+  white-space: nowrap;
+}
+
+.ix-status-value,
+dd.ix-dd {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  font-variant-numeric: var(--numeric);
+  line-height: var(--lh);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+/* Badges keep the sans face even inside a mono value cell. */
+dd.ix-dd .ui-badge,
+dd.ix-dd .ui-row {
+  font-family: var(--font-sans);
+}
+
+.ix-inline-error,
+div.ix-inline-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-0);
+  margin-top: var(--sp-3);
+  color: var(--c-danger);
+  font-size: var(--fs-1);
+  line-height: var(--lh);
+  overflow-wrap: anywhere;
+}
+
+div.ix-inline-error .ui-btn {
+  height: var(--h-control-sm);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-1);
+}
+
+/* Rows that only carry a short sentence inside the panel. */
+div.ix-note,
+p.ix-note {
+  margin-top: var(--sp-3);
+  padding: var(--sp-0);
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+  overflow-wrap: anywhere;
+}
+
+span.ix-warning-line {
+  font-size: var(--fs-1);
+  color: var(--c-warning);
+}
+
+span.ix-danger-line,
+div.ix-danger-line {
+  font-size: var(--fs-2);
+  color: var(--c-danger);
+  overflow-wrap: anywhere;
+}
+
+/* Rebuild action and loading/error pad */
+div.ix-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  padding: var(--sp-0);
+}
+
+div.ix-loading-pad {
+  padding: var(--sp-0);
+}
+
+/* ==========================================================================
+   Progress — neutral thin track, neutral fill, small meta line
+   The width and aria-valuenow are owned by the page; only visuals here.
+   ========================================================================== */
+
+div.ix-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  padding: var(--sp-0);
+  min-width: 0;
+}
+
+.ix-progress-bar,
+div.ix-progress-track {
+  height: var(--sp-1);
+  border-radius: var(--r-pill);
+  /* tokens.css has no --c-surface-2; --c-selected is the same raised tone. */
+  background: var(--c-surface-2, var(--c-selected));
+  overflow: hidden;
+}
+
+.ix-progress-fill,
+div.ix-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-text-1);
+  transition: width var(--dur-slow) var(--ease);
+}
+
+div.ix-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+  font-variant-numeric: var(--numeric);
+}
+
+/* ==========================================================================
+   Truncated companies — inline amber list, no tint, never overflows
+   ========================================================================== */
+
+span.ix-trunc {
+  display: inline;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--c-warning);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ==========================================================================
+   Build history — disclosure summary + surface for the table and snippet
+   ========================================================================== */
+
+details.ix-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+summary.ix-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--h-control);
+  padding: var(--sp-0);
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh);
+  color: var(--c-text-2);
+  cursor: pointer;
+  list-style: none;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+summary.ix-summary::-webkit-details-marker {
+  display: none;
+}
+
+summary.ix-summary::marker {
+  content: "";
+}
+
+/* Chevron rotates in place when the disclosure opens. */
+summary.ix-summary::before {
+  content: "\203A";
+  display: inline-block;
+  flex: none;
+  color: var(--c-text-3);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+details.ix-history[open] > summary.ix-summary::before {
+  transform: rotate(90deg);
+}
+
+summary.ix-summary:hover {
+  color: var(--c-text-1);
+}
+
+summary.ix-summary:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+div.ix-history-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding-top: var(--sp-3);
+  min-width: 0;
+}
+
+div.ix-history-body .ui-table-wrap,
+div.ix-history-body .ui-table {
+  width: 100%;
+}
+
+div.ix-pre-label {
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+}
+
+pre.ix-pre {
+  max-height: calc(var(--sp-6) * 10);
+  padding: var(--sp-3);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-surface-2, var(--c-selected));
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: var(--lh);
+  color: var(--c-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+/* Expanded history row (incomplete-company detail). */
+div.ix-expansion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+  font-size: var(--fs-2);
+}
+
+div.ix-expansion-line {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+  overflow-wrap: anywhere;
+}
+
+div.ix-expansion-error {
+  font-size: var(--fs-2);
+  color: var(--c-danger);
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   Tokens table extras — probe result, preferred star, inline row actions
+   ========================================================================== */
+
+.ix-tokens,
+[data-table="registry-tokens"] {
+  min-width: 0;
+}
+
+.ix-token-row,
+[data-table="registry-tokens"] .ui-tr {
+  min-width: 0;
+}
+
+.ix-badge,
+[data-table="registry-tokens"] .ui-badge {
+  flex: none;
+}
+
+/* Probe result: badge(s) plus the optional "Mark stale" text button inline. */
+[data-table="registry-tokens"] .ui-row,
+[data-table="registry-tokens"] .ui-actions {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+[data-table="registry-tokens"] .ui-rowbtn {
+  font-size: var(--fs-1);
+}
+
+span.ix-probe-text {
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* Preferred star — 16px toggle, amber when active, muted when not. */
+.ix-star,
+button.ix-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sp-4);
+  height: var(--sp-4);
+  padding: var(--sp-0);
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  font-size: var(--sp-4);
+  line-height: 1;
+  color: var(--c-warning);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease),
+              background-color var(--dur-fast) var(--ease);
+}
+
+button.ix-star.is-off {
+  color: var(--c-text-3);
+}
+
+button.ix-star:hover:not(:disabled) {
+  background: var(--c-hover);
+}
+
+button.ix-star:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+button.ix-star:disabled {
+  color: var(--c-text-3);
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Narrow viewport — long mono values wrap, panel padding steps down
+   ========================================================================== */
+
+@media (max-width: 599px) {
+  .ix-status,
+  .ix-status-panel,
+  section.ix-panel {
+    padding: var(--sp-3);
+  }
+
+  dt.ix-dt {
+    white-space: normal;
+  }
+
+  div.ix-actions-row {
+    justify-content: stretch;
+  }
+
+  div.ix-actions-row .ui-btn {
+    flex: 1 1 auto;
+  }
+}

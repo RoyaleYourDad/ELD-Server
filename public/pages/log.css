@@ -1,0 +1,290 @@
+/* ==========================================================================
+   LOG page — Admin (audit) and Guard (Truncks Guard alerts) segments
+   Owner: pages/log.css (loaded after primitives + shell)
+
+   The module builds its DOM entirely from shared `ui-*` primitives plus a
+   `data-page="log"` marker and `data-log` / `data-segment` hooks. It declares
+   no `log-*` classes, so this file binds the page layout to those real hooks
+   and also defines a matching set of `.log-*` alias classes so the page can
+   adopt them later without another CSS change.
+
+   Real hooks used:
+     [data-page="log"]                      page root
+     [data-page="log"] .ui-drawer-tabs      segment bar (role=tablist)
+     [data-page="log"] .ui-drawer-tab       Admin / Guard tabs
+     [data-page="log"] .ui-filterbar        search + filters + actions row
+     [data-page="log"] > .ui-count          Guard stats line
+     [data-page="log"] > .ui-toolbar        pager (Previous / Next / range)
+     [data-log="pager"]                     pager range text
+     [data-page="log"] .ui-expanded-cell    row expansion detail
+
+   Every value comes from tokens.css — no literal color, length or duration.
+   ========================================================================== */
+
+/* ==========================================================================
+   Segment bar — inline tabs, active underline, hover lift
+   ========================================================================== */
+
+.log-segments,
+[data-page="log"] > .ui-drawer-tabs {
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--sp-4);
+  max-width: 100%;
+  height: var(--h-segment);
+  padding: var(--sp-0);
+  border-bottom: var(--bw) solid var(--c-border);
+  overflow-x: auto;
+}
+
+.log-segment,
+[data-page="log"] > .ui-drawer-tabs .ui-drawer-tab {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--sp-1);
+  border: 0;
+  /* 2px underline asserted so the inline `border: 0` cannot win. */
+  border-bottom: calc(var(--bw) * 2) solid transparent;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-2);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh);
+  color: var(--c-text-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease);
+}
+
+.log-segment:hover,
+[data-page="log"] > .ui-drawer-tabs .ui-drawer-tab:hover {
+  color: var(--c-text-1);
+}
+
+.log-segment:focus-visible,
+[data-page="log"] > .ui-drawer-tabs .ui-drawer-tab:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+.log-segment.is-active,
+.log-segment[aria-selected="true"],
+[data-page="log"] > .ui-drawer-tabs .ui-drawer-tab.is-active,
+[data-page="log"] > .ui-drawer-tabs .ui-drawer-tab[aria-selected="true"] {
+  color: var(--c-text-1);
+  font-weight: var(--fw-medium);
+  border-bottom-color: var(--c-text-1);
+}
+
+/* ==========================================================================
+   Filter bar — one row on wide screens, search grows, actions right aligned
+   ========================================================================== */
+
+.log-filterbar,
+[data-page="log"] .ui-filterbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  min-width: 0;
+}
+
+[data-page="log"] .ui-filter-left {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+[data-page="log"] .ui-filter-right {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
+
+[data-page="log"] .ui-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.log-count,
+[data-page="log"] > .ui-count {
+  font-size: var(--fs-1);
+  font-variant-numeric: var(--numeric);
+  color: var(--c-text-3);
+}
+
+/* Below 900px the bar stacks: search on its own line, filters/actions wrap. */
+@media (max-width: 899px) {
+  .log-filterbar,
+  [data-page="log"] .ui-filterbar {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  [data-page="log"] .ui-filter-left,
+  [data-page="log"] .ui-filter-right {
+    flex-wrap: wrap;
+  }
+
+  [data-page="log"] .ui-filter-right {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  [data-page="log"] .ui-search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  [data-page="log"] .ui-filter-right .ui-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ==========================================================================
+   Table host and pager
+   ========================================================================== */
+
+.log-table,
+[data-page="log"] > div:has(> .ui-table-wrap) {
+  min-width: 0;
+  margin-top: var(--sp-2);
+}
+
+.log-pager,
+[data-page="log"] > .ui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  min-width: 0;
+}
+
+[data-page="log"] > .ui-toolbar .ui-btn {
+  height: var(--h-control-sm);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-1);
+}
+
+/* Disabled pager buttons stay muted text on the default border, no re-tint. */
+[data-page="log"] > .ui-toolbar .ui-btn:disabled {
+  background: transparent;
+  border-color: var(--c-border-strong);
+  color: var(--c-text-3);
+}
+
+[data-page="log"] > .ui-toolbar .ui-count,
+.log-pager .ui-count {
+  font-size: var(--fs-1);
+  font-variant-numeric: var(--numeric);
+  color: var(--c-text-2);
+}
+
+/* ==========================================================================
+   Row expansion detail — surface panel, mono key/value grid, capped height
+   ========================================================================== */
+
+.log-detail,
+.log-expand,
+[data-page="log"] .ui-expanded-cell {
+  min-width: 0;
+  max-height: calc(var(--sp-16) * 5);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--c-surface-2, var(--c-selected));
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: var(--lh);
+  color: var(--c-text-1);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+[data-page="log"] .ui-expanded-cell .ui-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: var(--sp-1) 0;
+  min-width: 0;
+}
+
+[data-page="log"] .ui-expanded-cell .ui-count {
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+  min-width: 0;
+}
+
+[data-page="log"] .ui-expanded-cell .ui-mono-value {
+  font-size: var(--fs-1);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+/* Summary <pre> inside an expanded audit row. */
+.log-pre,
+[data-page="log"] .ui-expanded-cell pre {
+  max-height: calc(var(--sp-16) * 3.75);
+  padding: var(--sp-2);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-canvas);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+/* Ack failure line under the Ack control. */
+[data-page="log"] .ui-expanded-cell .ui-field-error,
+[data-page="log"] .ui-field-error {
+  font-size: var(--fs-1);
+  color: var(--c-danger);
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   Export action and toasts
+   The CSV control is a secondary button; the download itself is invisible.
+   ========================================================================== */
+
+.log-csv,
+[data-page="log"] .ui-filter-right .ui-btn {
+  white-space: nowrap;
+}
+
+.log-toast {
+  /* Toasts are rendered by the shared stack; alias kept for parity. */
+  font-size: var(--fs-2);
+}
+
+/* ==========================================================================
+   Narrow viewport — no horizontal page scroll; tables scroll inside
+   ========================================================================== */
+
+@media (max-width: 599px) {
+  [data-page="log"] > .ui-toolbar {
+    row-gap: var(--sp-1);
+  }
+
+  [data-page="log"] > .ui-toolbar .ui-btn {
+    flex: 1 1 auto;
+  }
+
+  [data-page="log"] .ui-expanded-cell {
+    padding: var(--sp-2) var(--sp-3);
+  }
+
+  [data-page="log"] .ui-expanded-cell .ui-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-0);
+    padding: var(--sp-1) 0;
+  }
+}

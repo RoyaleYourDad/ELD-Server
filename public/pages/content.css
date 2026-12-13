@@ -1,0 +1,595 @@
+/* ==========================================================================
+   ELD Tools Hub — Content page (templates master/detail + buttons)
+   Every value comes from tokens.css. No literal color, size, radius, shadow,
+   or duration is declared here.
+
+   Selectors are scoped to .content-page so they win over the page's inline
+   baseline styles regardless of stylesheet order.
+   ========================================================================== */
+
+/* --------------------------------------------------------------- page shell */
+
+.content-page {
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------- segments */
+
+.content-page .content-segments {
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--sp-4);
+  height: var(--h-segment);
+  border-bottom: var(--bw) solid var(--c-border);
+}
+
+.content-page .content-segment {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-bottom: calc(var(--bw) * 2) solid transparent;
+  background: transparent;
+  font-size: var(--fs-2);
+  line-height: var(--lh);
+  color: var(--c-text-2);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease);
+}
+
+.content-page .content-segment:hover {
+  color: var(--c-text-1);
+}
+
+.content-page .content-segment:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+.content-page .content-segment.is-active {
+  color: var(--c-text-1);
+  font-weight: var(--fw-medium);
+  border-bottom-color: var(--c-text-1);
+}
+
+/* ----------------------------------------------------------- master/detail */
+/* Fixed-height split so the list and the editor scroll independently and the
+   action bar can stick to the bottom of the editor's own scroll box. The
+   subtraction covers the shell chrome (topbar, strip), the page's own vertical
+   padding, the segment bar, and slack, so the editor's bottom edge — and with
+   it the sticky action bar — never falls below the viewport. */
+
+.content-page .content-split {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-6);
+  margin-top: var(--sp-3);
+  min-height: 0;
+  height: calc(100vh - var(--h-topbar) - var(--h-strip) - var(--h-segment) - var(--sp-16) - var(--sp-12));
+  max-height: calc(100vh - var(--h-topbar) - var(--h-strip) - var(--h-segment) - var(--sp-16) - var(--sp-12));
+}
+
+/* ----------------------------------------------------------------- sidebar */
+
+.content-page .content-list {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: var(--w-list);
+  height: 100%;
+  min-height: 0;
+  padding: var(--sp-1);
+  border: var(--bw) solid var(--c-border);
+  border-right: var(--bw) solid var(--c-border);
+  border-radius: var(--r-panel);
+  background: var(--c-surface);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.content-page .content-list-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  height: auto;
+  min-height: calc(var(--sp-12) + var(--sp-1));
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--bw) solid transparent;
+  border-radius: var(--r-control);
+  transition: background-color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease);
+}
+
+.content-page .content-list-item:last-child {
+  border-bottom: var(--bw) solid transparent;
+}
+
+.content-page .content-list-item:hover {
+  background: var(--c-hover);
+}
+
+.content-page .content-list-item.is-selected {
+  background: var(--c-selected);
+  border-color: var(--c-border);
+}
+
+.content-page .content-list-select {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--sp-0);
+  min-width: 0;
+  min-height: calc(var(--sp-12) - var(--sp-2));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.content-page .content-list-select:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+.content-page .content-list-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content-page .content-list-id {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ editor */
+/* min-width: 0 is load-bearing: without it the flex item refuses to shrink and
+   the action bar is pushed outside the viewport. */
+
+.content-page .content-editor {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: calc(var(--w-list) * 3 - var(--sp-5));
+  height: 100%;
+  background: var(--c-surface);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-panel);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+}
+
+.content-page .content-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  overflow-wrap: anywhere;
+}
+
+.content-page .content-editor-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding-bottom: var(--sp-2);
+  border-bottom: var(--bw) solid var(--c-border);
+}
+
+.content-page .content-editor-title {
+  min-width: 0;
+  font-size: var(--fs-3);
+  font-weight: var(--fw-strong);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.content-page .content-mono {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: var(--numeric);
+  color: var(--c-text-3);
+  overflow-wrap: anywhere;
+}
+
+/* Sticky action bar — the Save/Delete/Revert row must stay on screen. */
+
+.content-page .content-editor-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--c-surface);
+  border-top: var(--bw) solid var(--c-border);
+}
+
+/* ------------------------------------------------------------- form fields */
+
+.content-page .content-editor .ui-input,
+.content-page .content-editor .ui-textarea {
+  width: 100%;
+}
+
+.content-page .content-editor .ui-textarea {
+  min-height: calc(var(--sp-16) + var(--sp-6));
+  resize: vertical;
+}
+
+.content-page .content-editor .ui-textarea.ui-input--mono {
+  min-height: calc(var(--sp-16) * 4 + var(--sp-1));
+}
+
+/* ----------------------------------------------------------------- preview */
+
+.content-page .content-preview {
+  margin: var(--sp-0);
+  padding: var(--sp-3);
+  min-height: 0;
+  max-height: calc(var(--sp-16) * 4 + var(--sp-1));
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-selected);
+  color: var(--c-text-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  line-height: var(--lh);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  tab-size: 2;
+}
+
+.content-page .content-caption {
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+}
+
+/* ------------------------------------------------------------------- usage */
+
+.content-page .content-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+}
+
+.content-page .content-usage summary {
+  color: var(--c-text-2);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.content-page .content-usage summary:hover {
+  color: var(--c-text-1);
+}
+
+.content-page .content-usage summary:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+.content-page .content-usage-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-1) var(--sp-0) var(--sp-0);
+  padding: var(--sp-0);
+  list-style: none;
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+}
+
+.content-page .content-usage-list li {
+  overflow-wrap: anywhere;
+}
+
+.content-page .content-usage-list li::before {
+  content: "\2022";
+  margin-right: var(--sp-1);
+  color: var(--c-text-3);
+}
+
+/* ------------------------------------------------------------------ misc */
+
+.content-page .content-link {
+  color: var(--c-link);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.content-page .content-link:hover {
+  color: var(--c-link-hover);
+  text-decoration: underline;
+}
+
+.content-page .content-drag {
+  cursor: grab;
+  touch-action: none;
+}
+
+.content-page .content-drag:active {
+  cursor: grabbing;
+}
+
+.content-page .content-empty {
+  padding: var(--sp-5);
+  font-size: var(--fs-2);
+  color: var(--c-text-3);
+  text-align: center;
+}
+
+.content-page .content-main-select {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+/* --------------------------------------------------- template reference */
+
+.content-page .content-editor-head-right {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.content-page .content-ref-slot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.content-page .content-ref {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-3);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-canvas);
+}
+
+.content-page .content-ref-intro {
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+}
+
+.content-page .content-ref-search .ui-input {
+  width: 100%;
+}
+
+.content-page .content-ref-section {
+  border-top: var(--bw) solid var(--c-border);
+}
+
+.content-page .content-ref-section:first-of-type {
+  border-top: 0;
+}
+
+.content-page .content-ref-summary {
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-2);
+  list-style-position: inside;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.content-page .content-ref-summary:hover {
+  color: var(--c-text-1);
+}
+
+.content-page .content-ref-summary:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+.content-page .content-ref-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-1) 0 var(--sp-2);
+}
+
+.content-page .content-ref-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.content-page .content-ref-code {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: var(--sp-0) var(--sp-1);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-surface);
+  color: var(--c-text-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.content-page .content-ref-text {
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+  overflow-wrap: anywhere;
+}
+
+.content-page .content-ref-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.content-page .content-ref-arrow {
+  color: var(--c-text-3);
+  font-size: var(--fs-1);
+}
+
+.content-page .content-ref-output {
+  border-color: transparent;
+  background: var(--c-selected);
+  color: var(--c-text-2);
+}
+
+.content-page .content-ref-limits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.content-page .content-ref-limit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-0);
+  min-width: 0;
+}
+
+.content-page .content-ref-limit-label {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.content-page .content-ref-variables {
+  gap: var(--sp-3);
+}
+
+.content-page .content-ref-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.content-page .content-ref-group-name {
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+}
+
+.content-page .content-ref-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.content-page .content-ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  max-width: 100%;
+  padding: var(--sp-0) var(--sp-2);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-pill);
+  background: var(--c-surface);
+  color: var(--c-text-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: var(--lh);
+  transition: background-color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease),
+              color var(--dur-fast) var(--ease);
+}
+
+.content-page .content-ref-chip-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.content-page .content-ref-chip:hover:not(:disabled) {
+  background: var(--c-hover);
+  border-color: var(--c-border-strong);
+  color: var(--c-text-1);
+}
+
+.content-page .content-ref-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.content-page .content-ref-chip.is-array {
+  border-color: var(--c-border-strong);
+  background: var(--c-selected);
+}
+
+.content-page .content-ref-chip-mark {
+  flex: none;
+  padding: var(--sp-0) var(--sp-1);
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font-size: var(--fs-1);
+}
+
+.content-page .content-ref-chip:disabled {
+  border-color: var(--c-border);
+  background: transparent;
+  color: var(--c-text-3);
+  cursor: not-allowed;
+}
+
+.content-page .content-ref-empty {
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+}
+
+/* ------------------------------------------------------------------ narrow */
+/* Single column: the list sits above the editor, the page scrolls, and the
+   action bar sticks to the bottom of that page scroll. */
+
+@media (max-width: 900px) {
+  .content-page .content-split {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-4);
+    height: auto;
+  }
+
+  .content-page .content-list {
+    width: 100%;
+    height: auto;
+    max-height: 40vh;
+  }
+
+  .content-page .content-editor {
+    width: 100%;
+    max-width: none;
+    height: auto;
+    overflow: visible;
+  }
+}

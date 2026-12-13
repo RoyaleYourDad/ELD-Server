@@ -1,0 +1,376 @@
+/* ==========================================================================
+   ELD Tools Hub — People page (directory / managers / marks, person drawer)
+   Every value comes from tokens.css. No literal color, size, radius, shadow,
+   or duration is declared here.
+
+   Selectors are scoped to the page root ([data-page="people"]) so they win
+   over the page's inline baseline styles regardless of stylesheet order.
+   ========================================================================== */
+
+[data-page="people"] {
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------- segments */
+
+[data-page="people"] .people-segs {
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--sp-4);
+  height: var(--h-segment);
+  border-bottom: var(--bw) solid var(--c-border);
+}
+
+[data-page="people"] .people-seg {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-bottom: calc(var(--bw) * 2) solid transparent;
+  background: transparent;
+  font-size: var(--fs-2);
+  line-height: var(--lh);
+  color: var(--c-text-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease),
+              border-color var(--dur-fast) var(--ease);
+}
+
+[data-page="people"] .people-seg:hover {
+  color: var(--c-text-1);
+}
+
+[data-page="people"] .people-seg:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+[data-page="people"] .people-seg.is-active {
+  color: var(--c-text-1);
+  font-weight: var(--fw-medium);
+  border-bottom-color: var(--c-text-1);
+}
+
+/* -------------------------------------------------------------- join line */
+
+[data-page="people"] .people-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+}
+
+/* The clickable part of the join line is a quiet text button. */
+[data-page="people"] .people-line .ui-rowbtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+[data-page="people"] .people-line .ui-rowbtn:hover:not(:disabled) {
+  color: var(--c-text-1);
+  text-decoration: underline;
+}
+
+[data-page="people"] .people-line .ui-rowbtn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+/* ----------------------------------------------------------------- muted */
+
+[data-page="people"] .people-muted {
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------- structure */
+
+[data-page="people"] .people-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+[data-page="people"] .people-h {
+  margin-top: var(--sp-4);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-2);
+}
+
+[data-page="people"] .people-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ------------------------------------------------------------- copy button */
+
+[data-page="people"] .people-copy {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  color: var(--c-text-1);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+[data-page="people"] .people-copy:hover {
+  text-decoration: underline;
+}
+
+[data-page="people"] .people-copy:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+/* ------------------------------------------------------------- key/value */
+
+[data-page="people"] .people-kv {
+  display: grid;
+  grid-template-columns: calc(var(--sp-16) + var(--sp-6)) 1fr;
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-0);
+  font-size: var(--fs-2);
+}
+
+[data-page="people"] .people-kv dt {
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+}
+
+[data-page="people"] .people-kv dd {
+  margin: var(--sp-0);
+  min-width: 0;
+  color: var(--c-text-1);
+  font-variant-numeric: var(--numeric);
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ code blocks */
+
+[data-page="people"] .people-pre {
+  margin: var(--sp-0);
+  padding: var(--sp-3);
+  max-height: calc(var(--sp-16) * 7);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-canvas);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: var(--lh);
+  color: var(--c-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+[data-page="people"] .people-summary {
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+[data-page="people"] .people-summary:hover {
+  color: var(--c-text-1);
+}
+
+[data-page="people"] .people-summary:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-radius: var(--r-control);
+}
+
+/* ------------------------------------------------------- diff / validation */
+
+[data-page="people"] .people-diff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+}
+
+[data-page="people"] .people-diff-pre {
+  margin: var(--sp-0);
+  padding: var(--sp-2);
+  max-height: calc(var(--sp-16) * 5);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-canvas);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: var(--lh);
+  color: var(--c-text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+[data-page="people"] .people-err {
+  font-size: var(--fs-1);
+  color: var(--c-danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------- bulk-link modal */
+
+[data-page="people"] .people-modal-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-height: calc(var(--sp-16) * 6);
+  overflow: auto;
+}
+
+[data-page="people"] .people-modal-row {
+  display: grid;
+  grid-template-columns: calc(var(--sp-16) * 2) 1fr;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+/* --------------------------------------------------------------- table cells */
+
+/* createTable writes fixed pixel widths on <col>; with table-layout: fixed
+   those widths dictate the table width, so one wide actions column forced the
+   whole table out of its card. People tables use percentage columns instead:
+   they fill the card and long values ellipsize inside the bounds. */
+[data-page="people"] .ui-table {
+  min-width: 0;
+}
+
+[data-page="people"] .ui-table col {
+  width: auto !important;
+}
+
+/* Directory: select, Name, Op ID, Internal ID, Email, ZMS email, Marks, actions */
+[data-page="people"] .people-table--directory {
+  min-width: 880px;
+}
+[data-page="people"] .people-table--directory col:nth-child(1) { width: 3% !important; }
+[data-page="people"] .people-table--directory col:nth-child(2) { width: 18% !important; }
+[data-page="people"] .people-table--directory col:nth-child(3) { width: 9% !important; }
+[data-page="people"] .people-table--directory col:nth-child(4) { width: 9% !important; }
+[data-page="people"] .people-table--directory col:nth-child(5) { width: 21% !important; }
+[data-page="people"] .people-table--directory col:nth-child(6) { width: 20% !important; }
+[data-page="people"] .people-table--directory col:nth-child(7) { width: 8% !important; }
+[data-page="people"] .people-table--directory col:nth-child(8) { width: 11% !important; }
+
+/* Managers: Email, Name, Note, actions */
+[data-page="people"] .people-table--managers {
+  min-width: 880px;
+}
+[data-page="people"] .people-table--managers col:nth-child(1) { width: 28% !important; }
+[data-page="people"] .people-table--managers col:nth-child(2) { width: 24% !important; }
+[data-page="people"] .people-table--managers col:nth-child(3) { width: 33% !important; }
+[data-page="people"] .people-table--managers col:nth-child(4) { width: 14% !important; }
+
+/* Marks: Employee, Source, Drivers, Marks, Alarms, Stale, Updated, actions */
+[data-page="people"] .people-table--marks {
+  min-width: 960px;
+}
+[data-page="people"] .people-table--marks col:nth-child(1) { width: 29% !important; }
+[data-page="people"] .people-table--marks col:nth-child(2) { width: 10% !important; }
+[data-page="people"] .people-table--marks col:nth-child(3) { width: 8% !important; }
+[data-page="people"] .people-table--marks col:nth-child(4) { width: 8% !important; }
+[data-page="people"] .people-table--marks col:nth-child(5) { width: 8% !important; }
+[data-page="people"] .people-table--marks col:nth-child(6) { width: 8% !important; }
+[data-page="people"] .people-table--marks col:nth-child(7) { width: 14% !important; }
+[data-page="people"] .people-table--marks col:nth-child(8) { width: 14% !important; }
+
+/* The table no longer owns a vertical scrollport: a max-height that ignores
+   the filter bar above it made the sticky header pin outside the visible area
+   and look clipped. The page scrolls instead; only the x-axis scrolls here. */
+[data-page="people"] .ui-table-scroll {
+  max-height: none;
+}
+
+/* Long values (names, emails, IDs) truncate instead of widening the table. */
+[data-page="people"] .ui-td:not(.ui-td--actions) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Actions cell: compact gaps, but buttons never shrink, so they cannot spill
+   left over the Marks values. Column width leaves room for Open Edit ... */
+[data-page="people"] .ui-td--actions,
+[data-page="people"] .ui-th:last-child {
+  padding-left: var(--sp-2);
+}
+
+[data-page="people"] .ui-td--actions .ui-actions {
+  flex-wrap: nowrap;
+  gap: var(--sp-1);
+}
+
+[data-page="people"] .ui-td--actions .ui-rowbtn {
+  flex: none;
+}
+
+/* --------------------------------------------------------------- mono bits */
+
+[data-page="people"] .people-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--c-text-2);
+}
+
+[data-page="people"] .people-mono-strong {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+/* Which product a marks bucket belongs to. Rtelogs and ZMS keep separate mark
+   sets for the same employee, so every marks row is labelled. */
+[data-page="people"] .people-source-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  font-size: var(--fs-0);
+  line-height: 1.6;
+  color: var(--c-text-2);
+  background: var(--c-surface-2, transparent);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ narrow */
+
+@media (max-width: 900px) {
+  [data-page="people"] .people-kv {
+    grid-template-columns: 1fr;
+    gap: var(--sp-0);
+  }
+
+  [data-page="people"] .people-kv dt {
+    margin-top: var(--sp-2);
+  }
+
+  [data-page="people"] .people-modal-row {
+    grid-template-columns: 1fr;
+  }
+}

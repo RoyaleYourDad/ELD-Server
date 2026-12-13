@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ELD Tools — Admin</title>
+  <script>
+    /* No-flash theme bootstrap: runs synchronously before the stylesheets paint.
+       Stored 'light'/'dark' pins the theme; anything else (or no value) means
+       "auto", which leaves data-theme absent so the prefers-color-scheme
+       fallback in tokens.css decides. */
+    try {
+      var t = localStorage.getItem('theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) { /* storage blocked: fall through to OS preference */ }
+  </script>
+  <link rel="stylesheet" href="/ui/tokens.css">
+  <link rel="stylesheet" href="/ui/primitives.css">
+  <link rel="stylesheet" href="/ui/shell/shell.css">
+  <link rel="stylesheet" href="/ui/pages/people.css">
+  <link rel="stylesheet" href="/ui/pages/content.css">
+  <link rel="stylesheet" href="/ui/pages/index.css">
+  <link rel="stylesheet" href="/ui/pages/log.css">
+  <link rel="stylesheet" href="/ui/pages/system.css">
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/ui/shell/shell.js"></script>
+</body>
+</html>

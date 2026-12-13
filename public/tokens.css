@@ -1,0 +1,445 @@
+/* ==========================================================================
+   ELD Tools Hub — design tokens (single source of truth)
+   Every literal color/size/radius/duration in the console comes from here.
+   Source: server/docs/DESIGN.md §2.
+
+   Theming
+   -------
+   :root                     light palette (default) + color-scheme: light
+   [data-theme="dark"]       dark palette, opt-in by the shell
+   prefers-color-scheme:dark OS fallback for :root that has no explicit
+                             [data-theme="light"] — applies before JS runs.
+
+   Variable NAMES are stable: pages, primitives.js and shell JS read them.
+   Only values change per theme. Literal colors live in this file only.
+   ========================================================================== */
+
+/* ==========================================================================
+   Light palette (default)
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---- type ---- */
+  --font-sans: Inter, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --fs-1: 11px;          /* meta, labels, table header, status strip */
+  --fs-2: 12px;          /* table cells, controls, filter bar */
+  --fs-3: 13px;          /* body, drawer/modal titles, buttons */
+  --lh: 1.45;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-strong: 600;
+  --numeric: tabular-nums;
+
+  /* ---- surfaces ---- */
+  --c-canvas: #fafafa;
+  --c-surface: #ffffff;
+  --c-sidebar: #f7f7f8;
+  --c-header: #fafafa;
+  --c-border: #e4e4e7;
+  --c-border-strong: #d4d4d8;
+  --c-hover: rgba(24, 24, 27, 0.04);
+  --c-active: rgba(24, 24, 27, 0.07);
+  --c-selected: #f4f4f5;
+  --c-selected-hover: #efeff1;
+  --c-surface-2: #f4f4f5;
+  --c-surface-3: #ececee;
+  --c-nav-hover: #f0f0f1;
+  --c-nav-active: #ececee;
+  --c-skeleton: #ececee;
+  --c-overlay: rgba(24, 24, 27, 0.32);
+
+  /* ---- text (text-3 still clears 3:1 so placeholders/disabled read) ---- */
+  --c-text-1: #18181b;
+  --c-text-2: #52525b;
+  --c-text-3: #71717a;
+  --c-text-inverse: #ffffff;
+
+  /* ---- action ---- */
+  --c-primary: #18181b;
+  --c-primary-hover: #27272a;
+  --c-primary-active: #000000;
+  --c-on-primary: #ffffff;
+  --c-link: #2563eb;
+  --c-link-hover: #1d4ed8;
+  --c-focus: #2563eb;
+  --c-focus-ring: rgba(37, 99, 235, 0.4);
+
+  /* ---- semantic (badges only, plus status dots) ---- */
+  --c-success: #137a3a;
+  --c-warning: #a8500a;
+  --c-danger: #b91c1c;
+  --c-danger-hover: #991b1b;
+  --c-success-bg: rgba(19, 122, 58, 0.1);
+  --c-warning-bg: rgba(168, 80, 10, 0.1);
+  --c-danger-bg: rgba(185, 28, 28, 0.1);
+  --c-neutral-bg: rgba(24, 24, 27, 0.06);
+
+  /* ---- lines / elevation ---- */
+  --bw: 1px;
+  --r-control: 6px;
+  --r-panel: 8px;
+  --r-pill: 999px;
+  --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.12);
+  --ring: 0 0 0 2px var(--c-focus-ring);
+
+  /* ---- spacing (4px grid) ---- */
+  --sp-0: 0;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 28px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+
+  /* ---- layout ---- */
+  --w-sidebar: 220px;
+  --w-sidebar-rail: 56px;
+  --h-topbar: 48px;
+  --h-strip: 32px;
+  --h-segment: 36px;
+  --h-row: 36px;
+  --h-row-head: 30px;
+  --h-control: 30px;
+  --h-control-sm: 24px;
+  --w-content: 1200px;
+  --w-drawer: 480px;
+  --w-list: 280px;
+  --w-modal: 480px;
+  --w-modal-confirm: 420px;
+  --w-toast: 360px;
+
+  /* ---- motion: fast hover, base overlay fade, slow slide ----
+     --dur-1/2/3 are the legacy names pages already reference; they now alias
+     the semantic durations so there is one timing scale. */
+  --dur-fast: 120ms;
+  --dur-base: 160ms;
+  --dur-slow: 200ms;
+  --dur-1: var(--dur-fast);
+  --dur-2: var(--dur-base);
+  --dur-3: var(--dur-slow);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ---- layers ---- */
+  --z-sticky: 10;
+  --z-popover: 30;
+  --z-drawer: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+
+  /* ---- scrollbars (global binding, tokenized) ---- */
+  --c-scroll-thumb: #d4d4d8;
+  --c-scroll-thumb-hover: #a1a1aa;
+  --c-scroll-track: transparent;
+  --sb-size: 10px;
+
+  /* ---- runtime defaults (overridden per instance by primitives.js) ---- */
+  --drawer-w: var(--w-drawer);
+  --table-min-width: 100%;
+  --table-max-height: calc(100vh - var(--h-topbar) - var(--h-strip) - var(--h-segment) - var(--sp-16));
+}
+
+/* ==========================================================================
+   Dark palette — explicit choice (data-theme="dark" on <html>)
+   Real dark surfaces, not inverted light: near-black canvas, slightly raised
+   surface, neutral borders, light text. Primary inverts to a light control.
+   ========================================================================== */
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* ---- surfaces ---- */
+  --c-canvas: #0b0c0e;
+  --c-surface: #111214;
+  --c-sidebar: #0e0f11;
+  --c-header: #131417;
+  --c-border: #232529;
+  --c-border-strong: #2c2f35;
+  --c-hover: rgba(255, 255, 255, 0.045);
+  --c-active: rgba(255, 255, 255, 0.075);
+  --c-selected: #1a1c20;
+  --c-selected-hover: #202329;
+  --c-surface-2: #1a1c20;
+  --c-surface-3: #22252b;
+  --c-nav-hover: #1a1c20;
+  --c-nav-active: #22252b;
+  --c-skeleton: #1e2024;
+  --c-overlay: rgba(0, 0, 0, 0.6);
+
+  /* ---- text ---- */
+  --c-text-1: #f2f3f5;
+  --c-text-2: #a1a5ae;
+  --c-text-3: #6b707a;
+  --c-text-inverse: #0b0c0e;
+
+  /* ---- action ---- */
+  --c-primary: #f2f3f5;
+  --c-primary-hover: #e6e7ea;
+  --c-primary-active: #d6d8dc;
+  --c-on-primary: #0b0c0e;
+  --c-link: #6b9bf2;
+  --c-link-hover: #8db2f6;
+  --c-focus: #6b9bf2;
+  --c-focus-ring: rgba(107, 155, 242, 0.45);
+
+  /* ---- semantic (lighter + slightly desaturated for dark surfaces) ---- */
+  --c-success: #4ade80;
+  --c-warning: #f2b45c;
+  --c-danger: #f26d6d;
+  --c-danger-hover: #e35e5e;
+  --c-success-bg: rgba(74, 222, 128, 0.12);
+  --c-warning-bg: rgba(242, 180, 92, 0.12);
+  --c-danger-bg: rgba(242, 109, 109, 0.12);
+  --c-neutral-bg: rgba(242, 243, 245, 0.08);
+
+  /* ---- elevation: dark overlay shadow needs more opacity to read ---- */
+  --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.6);
+
+  /* ---- scrollbars: flip so the gutter reads on dark ---- */
+  --c-scroll-thumb: #3a3e45;
+  --c-scroll-thumb-hover: #4d525b;
+}
+
+/* ==========================================================================
+   Dark palette — OS preference fallback
+   Same values as [data-theme="dark"], applied only when the shell has not
+   pinned light. Prevents a light flash on first paint for OS-dark users.
+   ========================================================================== */
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --c-canvas: #0b0c0e;
+    --c-surface: #111214;
+    --c-sidebar: #0e0f11;
+    --c-header: #131417;
+    --c-border: #232529;
+    --c-border-strong: #2c2f35;
+    --c-hover: rgba(255, 255, 255, 0.045);
+    --c-active: rgba(255, 255, 255, 0.075);
+    --c-selected: #1a1c20;
+    --c-selected-hover: #202329;
+    --c-surface-2: #1a1c20;
+    --c-surface-3: #22252b;
+    --c-nav-hover: #1a1c20;
+    --c-nav-active: #22252b;
+    --c-skeleton: #1e2024;
+    --c-overlay: rgba(0, 0, 0, 0.6);
+
+    --c-text-1: #f2f3f5;
+    --c-text-2: #a1a5ae;
+    --c-text-3: #6b707a;
+    --c-text-inverse: #0b0c0e;
+
+    --c-primary: #f2f3f5;
+    --c-primary-hover: #e6e7ea;
+    --c-primary-active: #d6d8dc;
+    --c-on-primary: #0b0c0e;
+    --c-link: #6b9bf2;
+    --c-link-hover: #8db2f6;
+    --c-focus: #6b9bf2;
+    --c-focus-ring: rgba(107, 155, 242, 0.45);
+
+    --c-success: #4ade80;
+    --c-warning: #f2b45c;
+    --c-danger: #f26d6d;
+    --c-danger-hover: #e35e5e;
+    --c-success-bg: rgba(74, 222, 128, 0.12);
+    --c-warning-bg: rgba(242, 180, 92, 0.12);
+    --c-danger-bg: rgba(242, 109, 109, 0.12);
+    --c-neutral-bg: rgba(242, 243, 245, 0.08);
+
+    --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.6);
+
+    --c-scroll-thumb: #3a3e45;
+    --c-scroll-thumb-hover: #4d525b;
+  }
+}
+
+/* ==========================================================================
+   Reset — variables only, no literal values
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-scroll-thumb) var(--c-scroll-track);
+}
+
+*::-webkit-scrollbar {
+  width: var(--sb-size);
+  height: var(--sb-size);
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--c-scroll-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--c-scroll-thumb);
+  border-radius: var(--r-pill);
+  border: var(--bw) solid transparent;
+  border-width: calc(var(--bw) * 2);
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--c-scroll-thumb-hover);
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--c-scroll-track);
+}
+
+html {
+  height: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: var(--sp-0);
+  height: 100%;
+  font-family: var(--font-sans);
+  font-size: var(--fs-3);
+  line-height: var(--lh);
+  font-weight: var(--fw-regular);
+  color: var(--c-text-1);
+  background: var(--c-canvas);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd {
+  margin: var(--sp-0);
+}
+
+/* Sentence case, weight 500/600 only — never 700+, never uppercase. */
+h1, h2, h3, h4, h5, h6 {
+  font-size: inherit;
+  font-weight: var(--fw-medium);
+  line-height: var(--lh);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+ul, ol {
+  margin: var(--sp-0);
+  padding: var(--sp-0);
+  list-style: none;
+}
+
+img, svg {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: var(--c-link);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+a:hover {
+  color: var(--c-link-hover);
+  text-decoration: underline;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  margin: var(--sp-0);
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: var(--sp-0);
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+table {
+  border-collapse: collapse;
+  border-spacing: var(--sp-0);
+}
+
+pre {
+  margin: var(--sp-0);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ==========================================================================
+   Focus — the ring is mandatory, never removed without this replacement.
+   `:focus` clears the browser default everywhere; `:focus-visible` paints the
+   2px token ring for keyboard users only. No element keeps a UA outline.
+   ========================================================================== */
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-color: var(--c-focus);
+}
+
+/* ==========================================================================
+   Utilities
+   ========================================================================== */
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.tabular {
+  font-variant-numeric: var(--numeric);
+}
+
+/* ==========================================================================
+   Reduced motion — transitions and animations become instant, nothing moves.
+   Transform transitions therefore resolve immediately; static transforms
+   (e.g. a closed drawer's translateX) are left intact so layout stays correct.
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    transition-timing-function: linear !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

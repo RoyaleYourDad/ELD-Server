@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI Kit — ELD Tools Hub</title>
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./primitives.css">
+<style>
+  /* Kit-only chrome. All colors and sizes come from tokens. */
+  .kit-banner {
+    padding: var(--sp-2) var(--sp-6);
+    border-bottom: var(--bw) solid var(--c-border);
+    background: var(--c-surface);
+    font-size: var(--fs-1);
+    color: var(--c-text-2);
+  }
+  .kit-nav {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+    align-items: center;
+    padding: var(--sp-2) var(--sp-6);
+    background: var(--c-surface);
+    border-bottom: var(--bw) solid var(--c-border);
+  }
+  .kit-nav a {
+    padding: var(--sp-1) var(--sp-2);
+    border-radius: var(--r-control);
+    font-size: var(--fs-2);
+    color: var(--c-text-2);
+    text-decoration: none;
+  }
+  .kit-nav a:hover {
+    background: var(--c-hover);
+    color: var(--c-text-1);
+    text-decoration: none;
+  }
+  .kit-nav a:focus-visible {
+    outline: none;
+    box-shadow: var(--ring);
+  }
+  .kit-main {
+    padding: var(--sp-6);
+    max-width: calc(var(--w-content) + var(--sp-16));
+  }
+  .kit-section {
+    margin-bottom: var(--sp-12);
+    scroll-margin-top: var(--sp-12);
+  }
+  .kit-section > h2 {
+    font-size: var(--fs-3);
+    font-weight: var(--fw-strong);
+    margin-bottom: var(--sp-3);
+  }
+  .kit-sub {
+    font-size: var(--fs-1);
+    font-weight: var(--fw-medium);
+    color: var(--c-text-2);
+    margin: var(--sp-6) 0 var(--sp-2);
+  }
+  .kit-note {
+    font-size: var(--fs-1);
+    color: var(--c-text-2);
+    margin-bottom: var(--sp-2);
+  }
+  .kit-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+  .kit-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-4);
+  }
+  .kit-panel {
+    border: var(--bw) solid var(--c-border);
+    border-radius: var(--r-panel);
+    background: var(--c-surface);
+    padding: var(--sp-4);
+  }
+  .kit-states {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(calc(var(--w-list) - var(--sp-8)), 1fr));
+    gap: var(--sp-4);
+    align-items: stretch;
+  }
+  .kit-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(calc(var(--w-list) - var(--sp-6)), 1fr));
+    gap: var(--sp-4);
+  }
+  .kit-panel > .kit-sub:first-child {
+    margin-top: 0;
+  }
+  .kit-stack-gap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+  .kit-meta {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--c-text-2);
+  }
+
+  /* ---- viewport proof strip ----
+     These four widths are viewport widths under test (1440/1024/768/390),
+     so they are declared literally and only inside this dev-only page. */
+  .kit-viewports {
+    display: flex;
+    gap: var(--sp-4);
+    overflow-x: auto;
+    padding-bottom: var(--sp-4);
+    align-items: flex-start;
+  }
+  .kit-frame {
+    flex: none;
+    border: var(--bw) solid var(--c-border-strong);
+    border-radius: var(--r-panel);
+    background: var(--c-canvas);
+    overflow: auto;
+    container-type: inline-size;
+  }
+  .kit-frame-label {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--c-text-2);
+    padding: var(--sp-1) var(--sp-2);
+    border-bottom: var(--bw) solid var(--c-border);
+    background: var(--c-surface);
+    position: sticky;
+    left: 0;
+    width: max-content;
+  }
+  .kit-frame-inner {
+    padding: var(--sp-3);
+    min-width: 0;
+  }
+  .kit-frame[data-w="1440"] { width: 1440px; height: 360px; }
+  .kit-frame[data-w="1024"] { width: 1024px; height: 360px; }
+  .kit-frame[data-w="768"]  { width: 768px;  height: 360px; }
+  .kit-frame[data-w="390"]  { width: 390px;  height: 360px; }
+
+  .kit-mini-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: var(--fs-2);
+    background: var(--c-surface);
+  }
+  .kit-mini-table th,
+  .kit-mini-table td {
+    border-bottom: var(--bw) solid var(--c-border);
+    padding: var(--sp-1) var(--sp-2);
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kit-mini-table th {
+    font-size: var(--fs-1);
+    font-weight: var(--fw-medium);
+    color: var(--c-text-2);
+    background: var(--c-header);
+  }
+  .kit-mini-table td.r { text-align: right; font-variant-numeric: var(--numeric); }
+  @container (max-width: 1023px) {
+    .kit-mini-wide { display: none; }
+  }
+  @container (max-width: 767px) {
+    .kit-mini-toolbar { flex-direction: column; align-items: stretch; }
+    .kit-mini-table { min-width: 0; }
+  }
+  .kit-mini-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+    align-items: center;
+    margin-bottom: var(--sp-2);
+  }
+  .kit-mini-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: var(--h-control);
+    border: var(--bw) solid var(--c-border-strong);
+    border-radius: var(--r-control);
+    padding: 0 var(--sp-2);
+    font-size: var(--fs-2);
+    background: var(--c-surface);
+    color: var(--c-text-1);
+  }
+  .kit-status {
+    margin-top: var(--sp-2);
+    font-size: var(--fs-1);
+    color: var(--c-text-2);
+    font-family: var(--font-mono);
+  }
+  .kit-drawer-host {
+    display: flex;
+    gap: var(--sp-2);
+    flex-wrap: wrap;
+  }
+</style>
+</head>
+<body>
+<div class="kit-banner">
+  Development kit — proof surface for the primitives. Demo data below is illustrative, not real records.
+</div>
+
+<nav class="kit-nav" aria-label="Kit sections">
+  <a href="#kit-table">Table</a>
+  <a href="#kit-drawer">Drawer</a>
+  <a href="#kit-modal">Modal</a>
+  <a href="#kit-filterbar">FilterBar</a>
+  <a href="#kit-toast">Toasts</a>
+  <a href="#kit-badges">Badges</a>
+  <a href="#kit-fields">Fields</a>
+  <a href="#kit-states">States</a>
+  <a href="#kit-viewports">Viewports</a>
+</nav>
+
+<main class="kit-main">
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-table">
+    <h2>Table</h2>
+    <p class="kit-note">Sticky header, 36px rows, truncation with title, row expansion, bulk selection, sorting, overflow actions. 40 rows for the density check.</p>
+    <div id="kit-table-full"></div>
+
+    <h3 class="kit-sub">Selected / indeterminate header checkbox</h3>
+    <div id="kit-table-selected"></div>
+
+    <h3 class="kit-sub">Sorted (descending by Marks)</h3>
+    <div id="kit-table-sorted"></div>
+
+    <h3 class="kit-sub">Loading (first load, skeleton rows)</h3>
+    <div id="kit-table-loading"></div>
+
+    <h3 class="kit-sub">Empty</h3>
+    <div id="kit-table-empty"></div>
+
+    <h3 class="kit-sub">Error (verbatim message + Retry)</h3>
+    <div id="kit-table-error"></div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-drawer">
+    <h2>Drawer</h2>
+    <p class="kit-note">Two tabs, focus trap, Esc closes, focus restores to the opener. Open it with the button or the row below.</p>
+    <div class="kit-drawer-host">
+      <button class="ui-btn ui-btn--primary" id="kit-drawer-open" type="button">Open drawer</button>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-modal">
+    <h2>Modal</h2>
+    <p class="kit-note">Form modal, destructive confirm, and typed-phrase confirm (button stays disabled until the exact phrase is typed).</p>
+    <div class="kit-inline">
+      <button class="ui-btn ui-btn--secondary" id="kit-modal-form" type="button">Form modal</button>
+      <button class="ui-btn ui-btn--danger" id="kit-modal-confirm" type="button">Confirm (destructive)</button>
+      <button class="ui-btn ui-btn--danger" id="kit-modal-phrase" type="button">Typed-phrase confirm</button>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-filterbar">
+    <h2>FilterBar</h2>
+    <p class="kit-note">Search (200ms debounce), select, checkbox chip, daterange, right-side actions, wrapping at narrow widths. Count label updates live.</p>
+    <div id="kit-filterbar-host"></div>
+    <div class="kit-status" id="kit-filterbar-status">No changes yet.</div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-toast">
+    <h2>Toasts</h2>
+    <p class="kit-note">Max 3 stacked, 6s default (8s with Undo), pause on hover, Esc dismisses the newest.</p>
+    <div class="kit-inline">
+      <button class="ui-btn ui-btn--secondary" id="kit-toast-neutral" type="button">Neutral</button>
+      <button class="ui-btn ui-btn--secondary" id="kit-toast-success" type="button">Success</button>
+      <button class="ui-btn ui-btn--danger" id="kit-toast-danger" type="button">Danger</button>
+      <button class="ui-btn ui-btn--secondary" id="kit-toast-undo" type="button">With Undo</button>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-badges">
+    <h2>Badges</h2>
+    <div class="kit-swatches" id="kit-badges-host"></div>
+
+    <h3 class="kit-sub">Toggles</h3>
+    <div class="kit-inline" id="kit-toggles-host"></div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-fields">
+    <h2>Fields</h2>
+    <p class="kit-note">Default, hint, and an inline error carrying a long verbatim server string.</p>
+    <div class="kit-panel">
+      <div class="kit-form" id="kit-fields-host"></div>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-states">
+    <h2>Skeleton, empty, error</h2>
+    <div class="kit-states">
+      <div class="kit-panel">
+        <h3 class="kit-sub">Skeleton</h3>
+        <div id="kit-skeleton-host"></div>
+      </div>
+      <div class="kit-panel">
+        <h3 class="kit-sub">Empty state</h3>
+        <div id="kit-empty-host"></div>
+      </div>
+      <div class="kit-panel">
+        <h3 class="kit-sub">Error state</h3>
+        <div id="kit-error-host"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================== -->
+  <section class="kit-section" id="kit-viewports">
+    <h2>Viewport widths</h2>
+    <p class="kit-note">1440 / 1024 / 768 / 390. Each frame is a container-query surface: the toolbar stacks and wide columns drop without clipping or page-level horizontal scroll (the strip scrolls, not the page).</p>
+    <div class="kit-viewports" id="kit-viewports-host"></div>
+  </section>
+
+</main>
+
+<script type="module">
+import {
+  el, badge, toggle, button, input, select, field, skeleton, emptyState, errorState,
+  createTable, createDrawer, createModal, createConfirm, createFilterBar, toast,
+} from './primitives.js';
+
+/* -------------------------------------------------------------------------
+   Table data (demo only)
+   ------------------------------------------------------------------------- */
+
+const FIRST = ['Ada', 'Bram', 'Cleo', 'Dara', 'Eli', 'Faye', 'Gus', 'Hana', 'Iris', 'Joss', 'Kai', 'Lena'];
+const LAST = ['Vos', 'Prins', 'Dijk', 'Molen', 'Berg', 'Kort', 'Smit', 'Laar', 'Riet', 'Boer'];
+const COMPANIES = ['Northline Transport', 'Van Dijk Logistics', 'Harbour Freight', 'Delta Haulage', 'Meridian Cartage'];
+
+const people = Array.from({ length: 40 }, (_, i) => {
+  const n = i + 1;
+  const name = `${FIRST[i % FIRST.length]} ${LAST[i % LAST.length]}`;
+  return {
+    id: `emp-${n}`,
+    name,
+    operatorId: `OP-${String(1000 + n)}`,
+    internalId: `INT-${String(7000 + n * 3)}`,
+    email: n % 7 === 0 ? null : `op${n}@eld-tools.test`,
+    marks: n % 5 === 0 ? 0 : n * 13,
+    company: COMPANIES[i % COMPANIES.length],
+    note: i === 3
+      ? 'Long note used to prove truncation behaviour: this value is deliberately much longer than the column and must ellipsize with the full text available in its title attribute.'
+      : 'Field operator',
+    status: n % 9 === 0 ? 'warning' : n % 4 === 0 ? 'neutral' : 'success',
+    updated: Date.now() - n * 3600 * 1000,
+    enabled: n % 3 !== 0,
+  };
+});
+
+const columns = [
+  { key: 'name', label: 'Name', width: 220, sortable: true, kind: 'text', minWidth: 140 },
+  { key: 'operatorId', label: 'Op ID', width: 120, kind: 'mono', sortable: true, minWidth: 96 },
+  { key: 'internalId', label: 'Internal ID', width: 120, kind: 'mono', sortable: true, hideBelow: 1024, minWidth: 96 },
+  {
+    key: 'email', label: 'Email', width: 240, kind: 'link', sortable: true, minWidth: 180, hideBelow: 768,
+    href: (row) => (row.email ? `mailto:${row.email}` : null),
+    emptyTitle: 'No email linked',
+  },
+  { key: 'company', label: 'Company', width: 180, kind: 'text', minWidth: 120, hideBelow: 1024 },
+  { key: 'note', label: 'Note', width: 260, kind: 'text', minWidth: 140, hideBelow: 1024 },
+  { key: 'marks', label: 'Marks', width: 80, align: 'right', kind: 'text', format: 'count', sortable: true, minWidth: 64 },
+  { key: 'status', label: 'Status', width: 100, kind: 'badge', minWidth: 80 },
+  { key: 'updated', label: 'Updated', width: 120, kind: 'mono', format: 'relative', sortable: true, minWidth: 100 },
+];
+
+const rowActions = [
+  { label: 'Open', onClick: (row) => openPerson(row) },
+  { label: 'Edit', onClick: (row) => toast(`Editing ${row.name} (demo).`) },
+  { label: 'Copy email', onClick: (row) => toast(row.email ? `Copied ${row.email}.` : 'No email linked.') },
+  { label: 'Delete', danger: true, onClick: (row) => removePerson(row) },
+];
+
+function expandContent(row) {
+  return el('div', { class: 'kit-stack-gap' },
+    el('div', { class: 'kit-inline' },
+      el('strong', { text: 'Expanded row: ' }),
+      el('span', { class: 'mono', text: row.id }),
+    ),
+    el('div', { class: 'kit-note' }, `Company: ${row.company} \u00b7 Note: ${row.note}`),
+  );
+}
+
+let selectionStatus = null;
+let currentRows = people.slice();
+
+const fullTable = createTable({
+  columns,
+  rows: currentRows,
+  getRowKey: 'id',
+  rowKey: 'id',
+  selectable: true,
+  caption: 'Employees directory',
+  expandedRow: expandContent,
+  rowActions,
+  onRowClick: (row) => openPerson(row),
+  bulkActions: [
+    { label: 'Link emails', onClick: (ids) => toast(`${ids.length} rows selected for linking (demo).`) },
+    { label: 'Delete', variant: 'danger', onClick: (ids) => confirmDelete(ids.length) },
+  ],
+  onSelectionChange: (ids) => {
+    if (selectionStatus) selectionStatus.textContent = `${ids.length} of ${people.length} selected`;
+  },
+  emptyState: { title: 'No employees yet.', hint: 'Add an employee or import an export from the extension.' },
+});
+
+const selectionLine = el('div', { class: 'kit-status', text: '0 of 40 selected' });
+selectionStatus = selectionLine;
+const fullHost = document.getElementById('kit-table-full');
+fullHost.append(fullTable.el, selectionLine);
+
+document.getElementById('kit-table-selected').appendChild(
+  createTable({
+    columns: columns.slice(0, 5),
+    rows: people.slice(0, 3),
+    getRowKey: 'id',
+    selectable: true,
+    selectedIds: ['emp-1', 'emp-2'],
+    caption: 'Partial selection demo',
+    emptyState: { title: 'No employees.', hint: 'Nothing selected.' },
+  }).el,
+);
+
+document.getElementById('kit-table-sorted').appendChild(
+  createTable({
+    columns: columns.slice(0, 6),
+    rows: people.slice(0, 8),
+    getRowKey: 'id',
+    sort: { key: 'marks', dir: 'desc' },
+    caption: 'Employees sorted by marks',
+    emptyState: { title: 'No employees.', hint: 'Nothing to show.' },
+  }).el,
+);
+
+document.getElementById('kit-table-loading').appendChild(
+  createTable({
+    columns: columns.slice(0, 5),
+    rows: [],
+    getRowKey: 'id',
+    loading: 'first',
+    caption: 'Loading employees',
+    emptyState: { title: 'No employees.', hint: 'Nothing to show.' },
+  }).el,
+);
+
+document.getElementById('kit-table-empty').appendChild(
+  createTable({
+    columns: columns.slice(0, 5),
+    rows: [],
+    getRowKey: 'id',
+    caption: 'Empty employees',
+    emptyState: {
+      title: 'No employees match these filters.',
+      hint: 'Clear the filters to see all 40 employees.',
+      action: { label: 'Clear filters', onClick: () => toast('Filters cleared (demo).') },
+    },
+  }).el,
+);
+
+document.getElementById('kit-table-error').appendChild(
+  createTable({
+    columns: columns.slice(0, 5),
+    rows: [],
+    getRowKey: 'id',
+    caption: 'Employee load failure',
+    error: { message: 'Couldn\u2019t load employees. Request failed with status 500: upstream timed out.', retry: () => toast('Retry pressed (demo).') },
+    emptyState: { title: 'No employees.', hint: 'Nothing to show.' },
+  }).el,
+);
+
+/* Table actions wired to the demo records */
+function removePerson(row) {
+  currentRows = currentRows.filter((p) => p.id !== row.id);
+  fullTable.update(currentRows);
+  toast(`Removed ${row.name} (demo).`, { kind: 'success' });
+}
+
+/* -------------------------------------------------------------------------
+   Drawer
+   ------------------------------------------------------------------------- */
+
+const drawer = createDrawer({
+  title: 'Ada Vos',
+  subtitle: 'ada.vos@eld-tools.test',
+  tabs: [
+    {
+      id: 'overview',
+      label: 'Overview',
+      render: () => el('div', { class: 'kit-stack' },
+        field({ label: 'Name', input: input({ value: 'Ada Vos' }) }),
+        field({ label: 'Operator ID', input: input({ value: 'OP-1001', mono: true }) }),
+        field({ label: 'Email', input: input({ value: 'ada.vos@eld-tools.test', mono: true }), hint: 'Used to join marks and tokens.' }),
+      ),
+    },
+    {
+      id: 'activity',
+      label: 'Activity',
+      render: () => el('div', null,
+        el('p', { class: 'kit-note', text: 'No activity yet. Actions taken on this record will be listed here.' }),
+        el('p', { class: 'kit-meta', text: 'session:8f2c1a4e \u00b7 rev 42' }),
+      ),
+    },
+  ],
+  footer: {
+    note: 'Demo drawer',
+    secondary: { label: 'Cancel', onClick: () => drawer.close() },
+    primary: { label: 'Save', onClick: () => toast('Saved (demo).', { kind: 'success' }) },
+  },
+  shouldClose: () => true,
+});
+
+document.getElementById('kit-drawer-open').addEventListener('click', (event) => {
+  drawer.open('overview');
+});
+
+function openPerson(row) {
+  drawer.setTitle(row.name);
+  drawer.setSubtitle(row.email || 'No email linked');
+  drawer.open('overview');
+}
+
+/* -------------------------------------------------------------------------
+   Modals
+   ------------------------------------------------------------------------- */
+
+document.getElementById('kit-modal-form').addEventListener('click', () => {
+  const name = input({ value: '', placeholder: 'Full name' });
+  const email = input({ type: 'email', value: '', placeholder: 'name@company.test' });
+  const modal = createModal({
+    title: 'Edit employee',
+    description: 'Changes are written to the employee record.',
+    body: el('div', { class: 'kit-stack' },
+      field({ label: 'Name', input: name, required: true }),
+      field({ label: 'Email', input: email, hint: 'Leave empty if this employee has no email.' }),
+    ),
+    actions: [
+      { label: 'Cancel', variant: 'secondary', onClick: () => modal.close() },
+      { label: 'Save', variant: 'primary', onClick: () => { modal.close(); toast('Employee saved (demo).', { kind: 'success' }); } },
+    ],
+    initialFocus: name,
+    confirmOnEnter: true,
+  });
+  modal.open();
+});
+
+document.getElementById('kit-modal-confirm').addEventListener('click', async () => {
+  const ok = await createConfirm({
+    title: 'Delete employee Ada Vos?',
+    message: 'This removes the employee and their marks link. This cannot be undone.',
+    confirmLabel: 'Delete',
+    destructive: true,
+  });
+  toast(ok ? 'Employee deleted (demo).' : 'Delete cancelled.', { kind: ok ? 'danger' : 'neutral' });
+});
+
+document.getElementById('kit-modal-phrase').addEventListener('click', async () => {
+  const ok = await createConfirm({
+    title: 'Delete 3 employees?',
+    message: 'Type delete to confirm. This cannot be undone.',
+    confirmLabel: 'Delete',
+    destructive: true,
+    requirePhrase: 'delete',
+  });
+  toast(ok ? '3 employees deleted (demo).' : 'Cancelled.', { kind: ok ? 'danger' : 'neutral' });
+});
+
+function confirmDelete(count) {
+  createConfirm({
+    title: `Delete ${count} employee${count === 1 ? '' : 's'}?`,
+    message: 'This cannot be undone.',
+    confirmLabel: 'Delete',
+    destructive: true,
+    requirePhrase: 'delete',
+  }).then((ok) => {
+    if (ok) toast(`${count} employees deleted (demo).`, { kind: 'danger' });
+  });
+}
+
+/* -------------------------------------------------------------------------
+   FilterBar
+   ------------------------------------------------------------------------- */
+
+let filterCount = { shown: people.length, total: people.length, label: `40 of 40 employees` };
+
+const filterHost = document.getElementById('kit-filterbar-host');
+const filterStatus = document.getElementById('kit-filterbar-status');
+
+const filterBar = createFilterBar({
+  search: { value: '', placeholder: 'Search name, op ID, email', label: 'Search employees' },
+  filters: [
+    {
+      id: 'status',
+      type: 'select',
+      label: 'Status',
+      options: [
+        { value: '', label: 'All statuses' },
+        { value: 'success', label: 'Active' },
+        { value: 'warning', label: 'Needs review' },
+        { value: 'neutral', label: 'Inactive' },
+      ],
+    },
+    { id: 'alarms', type: 'checkbox', label: 'Alarms only' },
+    { id: 'orphans', type: 'checkbox', label: 'Orphans only' },
+    { id: 'range', type: 'daterange', label: 'Updated' },
+  ],
+  count: filterCount,
+  actions: [
+    { label: 'Export', variant: 'ghost', onClick: () => toast('Export started (demo).') },
+    { label: 'Import', variant: 'secondary', onClick: () => toast('Import modal would open here (demo).') },
+    { label: 'New employee', variant: 'primary', onClick: () => toast('New employee form would open here (demo).') },
+  ],
+  onChange: (state) => {
+    filterStatus.textContent = `search=${JSON.stringify(state.search)} filters=${JSON.stringify(state.filters)}`;
+  },
+  onReset: () => {
+    filterStatus.textContent = 'Filters cleared.';
+  },
+});
+filterHost.appendChild(filterBar.el);
+
+/* -------------------------------------------------------------------------
+   Toasts
+   ------------------------------------------------------------------------- */
+
+document.getElementById('kit-toast-neutral').addEventListener('click', () => toast('Backup list refreshed.'));
+document.getElementById('kit-toast-success').addEventListener('click', () => toast('Linked 3 employees.', { kind: 'success' }));
+document.getElementById('kit-toast-danger').addEventListener('click', () => toast('Could not reach Rtelogs.', { kind: 'danger' }));
+document.getElementById('kit-toast-undo').addEventListener('click', () => toast('Preferred token set for ops@eld-tools.test.', {
+  kind: 'success',
+  undo: () => toast('Reverted to the previous preference (demo).', { kind: 'success' }),
+}));
+
+/* -------------------------------------------------------------------------
+   Badges, toggles
+   ------------------------------------------------------------------------- */
+
+const badgesHost = document.getElementById('kit-badges-host');
+for (const [tone, label] of [['neutral', 'neutral'], ['success', 'ok'], ['warning', 'stale'], ['danger', 'failed']]) {
+  badgesHost.appendChild(badge(label, { tone }));
+}
+
+const togglesHost = document.getElementById('kit-toggles-host');
+const toggleOn = toggle({ checked: true, label: 'Enabled', onChange: (v) => toast(`Toggle now ${v ? 'on' : 'off'} (demo).`) });
+const toggleOff = toggle({ checked: false, label: 'Enabled', onChange: (v) => toast(`Toggle now ${v ? 'on' : 'off'} (demo).`) });
+const toggleDisabled = toggle({ checked: true, label: 'Enabled', disabled: true, title: 'Saving in progress' });
+togglesHost.append(toggleOn, toggleOff, toggleDisabled);
+
+/* -------------------------------------------------------------------------
+   Fields
+   ------------------------------------------------------------------------- */
+
+const fieldsHost = document.getElementById('kit-fields-host');
+fieldsHost.append(
+  field({
+    label: 'Employee name',
+    input: input({ value: 'Ada Vos', placeholder: 'Full name' }),
+    hint: 'Shown in the directory and on exports.',
+  }),
+  field({
+    label: 'Operator ID',
+    input: input({ value: 'OP-1001', mono: true }),
+  }),
+  field({
+    label: 'Email',
+    input: input({ value: 'not-an-email', mono: true }),
+    error: 'PUT /api/employees/by-id/OP-1001 failed (409): Employee "OP-1001" already has email "other.operator@example.com" in the current export; remove the duplicate before saving.',
+    required: true,
+  }),
+  field({
+    label: 'Note',
+    input: input({ type: 'textarea', value: 'Textarea control rendered through the same field wrapper.', placeholder: 'Optional note' }),
+    hint: 'Max 500 characters.',
+  }),
+  field({
+    label: 'Status',
+    input: select({
+      options: [
+        { value: 'success', label: 'Active' },
+        { value: 'warning', label: 'Needs review' },
+      ],
+      value: 'success',
+    }),
+  }),
+  field({
+    label: 'Token',
+    input: input({ value: 'Masked', mono: true, disabled: true }),
+    hint: 'Disabled field with a title explaining why.',
+  }),
+);
+
+/* -------------------------------------------------------------------------
+   Skeleton / empty / error
+   ------------------------------------------------------------------------- */
+
+document.getElementById('kit-skeleton-host').appendChild(skeleton({ rows: 6 }));
+document.getElementById('kit-empty-host').appendChild(emptyState({
+  title: 'No tokens registered yet.',
+  hint: 'The extension registers one on its first handoff.',
+}));
+document.getElementById('kit-error-host').appendChild(errorState({
+  message: 'Couldn\u2019t load tokens. GET /api/registry/list failed: 500 internal error.',
+  retry: () => toast('Retry pressed (demo).'),
+}));
+
+/* -------------------------------------------------------------------------
+   Viewport strip
+   ------------------------------------------------------------------------- */
+
+const viewportsHost = document.getElementById('kit-viewports-host');
+for (const w of [1440, 1024, 768, 390]) {
+  const frame = el('div', { class: 'kit-frame', dataset: { w: String(w) } });
+  frame.appendChild(el('div', { class: 'kit-frame-label', text: `${w}px` }));
+  const inner = el('div', { class: 'kit-frame-inner' });
+  inner.append(
+    el('div', { class: 'kit-mini-toolbar' },
+      el('input', { class: 'kit-mini-search', type: 'search', placeholder: 'Search', attrs: { 'aria-label': 'Demo search' } }),
+      el('button', { class: 'ui-btn ui-btn--secondary', type: 'button', text: 'Alarms only' }),
+      el('button', { class: 'ui-btn ui-btn--primary', type: 'button', text: 'New employee' }),
+    ),
+    el('table', { class: 'kit-mini-table' },
+      el('thead', null,
+        el('tr', null,
+          el('th', { text: 'Name' }),
+          el('th', { text: 'Op ID' }),
+          el('th', { class: 'kit-mini-wide', text: 'Company' }),
+          el('th', { text: 'Marks', style: { width: 'calc(var(--sp-16))' } }),
+          el('th', { text: 'Updated' }),
+        ),
+      ),
+      el('tbody', null,
+        ...people.slice(0, 6).map((p) => el('tr', null,
+          el('td', { text: p.name }),
+          el('td', { class: 'mono', text: p.operatorId }),
+          el('td', { class: 'kit-mini-wide', text: p.company }),
+          el('td', { class: 'r', text: String(p.marks) }),
+          el('td', { class: 'mono', text: '2h ago' }),
+        )),
+      ),
+    ),
+    el('div', { class: 'kit-status', text: 'Content wraps and wide columns drop; nothing clips.' }),
+  );
+  frame.appendChild(inner);
+  viewportsHost.appendChild(frame);
+}
+</script>
+</body>
+</html>

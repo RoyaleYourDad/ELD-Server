@@ -97,7 +97,7 @@ with a token you control.
 | --- | --- |
 | `/api/enroll/start`, `/api/enroll/status` | Public, rate limited; the extension holds the `requestId` |
 | `/api/config`, `/api/employees`, `/api/managers`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Approved device signature, or admin session |
-| `/api/lr/marks` (GET/PUT) | Approved device signature + the signed-in portal account (`x-lr-email`, `x-lr-source`); `?as=` for the admin console |
+| `/api/lr/marks` (GET/PUT) | Approved device signature + the signed-in portal account (`x-lr-email`, `x-lr-source`), and the account must be the one the device reported for that portal (`403 IDENTITY_MISMATCH` otherwise); `?as=` for the admin console |
 | `/api/device/identity` | Approved device signature; reports which portal account is signed in on that PC |
 | `/api/admin/device-history`, `/api/admin/device-history/:id` | Admin session; per-PC sign-in sessions and activity for the History page |
 | `/api/admin/devices/:id/activity` | Admin session; raw per-PC activity entries (also used by the Devices screen) |

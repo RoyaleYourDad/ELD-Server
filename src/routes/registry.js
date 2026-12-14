@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const express = require('express');
 const bus = require('../core/events');
 const registry = require('../core/registry-store');
+const deviceStore = require('../core/device-store');
 const activity = require('../core/device-activity');
 const crawler = require('../core/index-crawler');
 const store = require('../core/store');
@@ -95,6 +96,21 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
     return res.status(404).json({ ok: false, error: 'Unknown employee email.' });
   }
 
+  // Scope: the handoff carries the token of the account the device's portal
+  // page is signed in as. If this device already vouched a DIFFERENT Rtelogs
+  // account, refuse - a stale tab must not hand off someone else's token. A
+  // device that has never vouched an account may: the first handoff is how we
+  // learn who is signed in on that machine.
+  const deviceRecord = req.device ? deviceStore.getDevice(req.device.deviceId) : null;
+  const reported = deviceRecord && deviceRecord.identities && deviceRecord.identities.rtelogs;
+  if (reported && String(reported.email || '').trim().toLowerCase() !== email) {
+    return res.status(403).json({
+      ok: false,
+      code: 'IDENTITY_MISMATCH',
+      error: `This device last reported ${reported.email} for Rtelogs; refusing a handoff for ${email}.`,
+    });
+  }
+
   const probe = await probeToken(token);
   if (probe.networkError) {
     return res.status(502).json({ ok: false, error: 'Token verification unavailable.' });
@@ -106,6 +122,11 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
   const hadToken = registry.hasAnyToken();
 
   registry.upsert({ email, token, host });
+  // The handoff is page-derived identity evidence, same as
+  // /api/device/identity: keep the device's Rtelogs account current.
+  if (req.device) {
+    deviceStore.recordIdentity(req.device.deviceId, { portal: 'rtelogs', email });
+  }
   res.json({ ok: true });
 
   try {

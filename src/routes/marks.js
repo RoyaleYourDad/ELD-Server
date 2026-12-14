@@ -7,6 +7,7 @@ const store = require('../core/store');
 const marks = require('../core/marks-store');
 const registry = require('../core/registry-store');
 const activity = require('../core/device-activity');
+const deviceStore = require('../core/device-store');
 const metrics = require('../core/metrics');
 const { createRateLimiter } = require('../core/rate-limit');
 const { requireDeviceOrLegacy, jsonBody } = require('../middleware/device-auth');
@@ -43,6 +44,25 @@ function bindingOf(req) {
           status: 400,
           code: 'IDENTITY_REQUIRED',
           message: 'Signed marks requests must carry the signed-in portal account in x-lr-email.',
+        },
+      };
+    }
+    // Scope: a device may only touch the portal account it is actually signed
+    // in as. The signed-in account is what the device reports via
+    // /api/device/identity (and the Rtelogs handoff); letting the header name
+    // any bucket would let one PC read or write another account's marks by
+    // accident (a stale tab, a copied profile).
+    const source = lrSourceOf(req);
+    const device = deviceStore.getDevice(req.device.deviceId);
+    const reported = device && device.identities && device.identities[source];
+    if (!reported || String(reported.email || '').trim().toLowerCase() !== email) {
+      return {
+        error: {
+          status: 403,
+          code: 'IDENTITY_MISMATCH',
+          message: `This device is signed in as ${
+            (reported && reported.email) || 'no known account'
+          } on ${source}; it may not access ${email}'s marks. The signed-in account is vouched automatically - retry.`,
         },
       };
     }

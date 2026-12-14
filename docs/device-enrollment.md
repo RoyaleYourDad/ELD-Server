@@ -145,6 +145,15 @@ whoever is signed in to the portal on that machine at that moment:
   device reports gets a bucket, directory-linked or not; the directory only
   adds the display name (unlinked buckets show as orphans in the console's
   People page).
+- **Scoping:** a device may only read and write the account it has actually
+  reported for that portal. A marks request whose `x-lr-email` differs from
+  the device's reported identity for `x-lr-source` is refused with
+  `403 IDENTITY_MISMATCH` (and a handoff for a different Rtelogs account than
+  the one the device reported is refused the same way). This stops the
+  accident class — a stale tab or copied profile touching someone else's
+  marks — not impersonation: a compromised device can vouch for any account
+  it is actually signed in as. The extension vouches before every marks fetch
+  and re-vouches with force once if the server answers `IDENTITY_MISMATCH`.
 - The email is read from the portal page, so it is identity-by-page, NOT a
   credential: the device signature is what authenticates the request, and the
   activity log is what makes misuse attributable afterwards.

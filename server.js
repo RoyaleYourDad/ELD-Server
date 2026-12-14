@@ -52,7 +52,6 @@ function hostAllowed(hostHeader) {
   if (ALLOWED_HOSTS.includes(host)) return true;
   const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(bare)) return true;
-  // Real IPv6 shape only - "contains a colon" let garbage hosts through.
   if (net.isIPv6(bare)) return true;
   return false;
 }

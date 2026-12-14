@@ -1411,10 +1411,6 @@ export default {
           list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
           for (let i = 0; i < list.length; i += 1) {
             const start = Date.parse(list[i].at);
-            // Cap each interval at 2h of silence, same as the History page's
-            // SESSION_GAP_MS clustering. Without the cap, the newest report of
-            // a user who never came back stretches to "now" and the Devices
-            // modal shows them present forever.
             const next = i + 1 < list.length ? Date.parse(list[i + 1].at) : now;
             const end = Math.min(next, start + 2 * 60 * 60 * 1000, now);
             intervals.push({

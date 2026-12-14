@@ -47,11 +47,6 @@ function bindingOf(req) {
         },
       };
     }
-    // Scope: a device may only touch the portal account it is actually signed
-    // in as. The signed-in account is what the device reports via
-    // /api/device/identity (and the Rtelogs handoff); letting the header name
-    // any bucket would let one PC read or write another account's marks by
-    // accident (a stale tab, a copied profile).
     const source = lrSourceOf(req);
     const device = deviceStore.getDevice(req.device.deviceId);
     const reported = device && device.identities && device.identities[source];

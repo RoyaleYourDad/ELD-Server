@@ -1,0 +1,240 @@
+/* ==========================================================================
+   History — per-PC, per-session, per-application activity timeline
+   ========================================================================== */
+
+.hist-head {
+  margin-bottom: var(--sp-4);
+}
+
+.hist-title {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-5);
+  font-weight: var(--fw-strong);
+  color: var(--c-text-1);
+}
+
+.hist-sub {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+}
+
+.hist-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-panel);
+  background: var(--c-surface);
+  margin-bottom: var(--sp-3);
+}
+
+.hist-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 180px;
+}
+
+.hist-field--grow {
+  flex: 1 1 260px;
+}
+
+.hist-field-label {
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+}
+
+.hist-toolbar .ui-btn {
+  height: var(--h-control);
+}
+
+.hist-status {
+  min-height: var(--sp-4);
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+}
+
+.hist-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* --------------------------------------------------------------- PC group */
+
+.hist-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-panel);
+  background: var(--c-surface);
+}
+
+.hist-device-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.hist-device-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-4);
+  font-weight: var(--fw-strong);
+  color: var(--c-text-1);
+}
+
+.hist-device-meta {
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+}
+
+.hist-device-users {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-2);
+}
+
+.hist-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: var(--numeric);
+}
+
+.hist-muted {
+  color: var(--c-text-3);
+}
+
+.hist-empty-sessions {
+  padding: var(--sp-3);
+  border: var(--bw) dashed var(--c-border);
+  border-radius: var(--r-control);
+}
+
+/* --------------------------------------------------------------- sessions */
+
+.hist-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  border-top: var(--bw) solid var(--c-border);
+  padding-top: var(--sp-3);
+}
+
+.hist-session {
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-canvas);
+  overflow: hidden;
+}
+
+.hist-session[open] {
+  border-color: var(--c-border-strong);
+}
+
+.hist-session-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.hist-session-summary::-webkit-details-marker {
+  display: none;
+}
+
+.hist-session-summary:hover {
+  background: var(--c-hover);
+}
+
+.hist-session-user {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.hist-session-name {
+  font-size: var(--fs-3);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.hist-session-email {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+  overflow-wrap: anywhere;
+}
+
+.hist-session-range {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+  font-variant-numeric: var(--numeric);
+}
+
+.hist-session-duration {
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+  white-space: nowrap;
+}
+
+.hist-session-counts {
+  margin-left: auto;
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+}
+
+.hist-session-body {
+  border-top: var(--bw) solid var(--c-border);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.hist-entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.hist-entry {
+  font-size: var(--fs-2);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.hist-entry--more {
+  color: var(--c-text-3);
+  font-style: italic;
+}
+
+/* ------------------------------------------------------------- responsive */
+
+@media (max-width: 599px) {
+  .hist-toolbar {
+    align-items: stretch;
+  }
+
+  .hist-field {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .hist-session-counts {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}

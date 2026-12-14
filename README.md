@@ -55,8 +55,8 @@ Then:
 3. In the console: **System → Devices**, approve the request — or select several
    and use **Approve selected** for a mass rollout. A PC is never bound to an
    employee: whoever is signed in to Rtelogs/ZMS on that machine is the actor,
-   and the device's **History** shows who was signed in hour by hour and what
-   they did.
+   and the **History** page shows, per PC, per signed-in session and per
+   application, who did what and when.
 4. The extension retries every 30 minutes if the server was unreachable. Revoke a
    device at any time from the same screen.
 
@@ -99,7 +99,8 @@ with a token you control.
 | `/api/config`, `/api/employees`, `/api/managers`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Approved device signature, or admin session |
 | `/api/lr/marks` (GET/PUT) | Approved device signature + the signed-in portal account (`x-lr-email`, `x-lr-source`); `?as=` for the admin console |
 | `/api/device/identity` | Approved device signature; reports which portal account is signed in on that PC |
-| `/api/admin/devices/:id/activity` | Admin session; per-PC sign-in timeline and activity |
+| `/api/admin/device-history`, `/api/admin/device-history/:id` | Admin session; per-PC sign-in sessions and activity for the History page |
+| `/api/admin/devices/:id/activity` | Admin session; raw per-PC activity entries (also used by the Devices screen) |
 | `/api/registry/handoff`, `/api/trucks-guard/alerts` | Approved device, plus the configured secret |
 | Config writes, imports, backups, restore, index rebuild | Admin session, or an approved device |
 | Admin console (`/ui/`) | Admin session |

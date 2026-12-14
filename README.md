@@ -31,8 +31,13 @@ Two things worth stating plainly up front:
   extension generates a key pair on first run; an admin approves the public key in the
   console. Requests are signed and the server rejects unknown, revoked, replayed or
   stale ones. Source inspection alone does not get you in.
-- **Admin routes still require the admin password.** Enrollment approval, imports,
-  backups and every config write are gated behind a session created on first run.
+- **Most admin routes require the admin password.** Enrollment approval,
+  history and the console are session-gated. Deliberate exceptions: an
+  approved device (no password) may import, reset, create/restore/delete
+  backups and run jobs, so a fleet PC can recover the config without the
+  password. If you want those admin-only, change `requireAdminOrDevice` to
+  `requireServerAdminApi` in `src/routes/config.js`, `src/routes/ops.js` and
+  the session routes in `src/routes/admin.js`.
 
 See [`docs/device-enrollment.md`](docs/device-enrollment.md) for the protocol.
 

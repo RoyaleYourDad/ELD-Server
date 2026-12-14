@@ -1,21 +1,5 @@
 'use strict';
 
-// Admin session surface: password setup, login/logout, labelled sessions,
-// password change and the logged-in probe.
-//
-//   GET    /api/admin/status
-//   POST   /api/admin/setup
-//   POST   /api/admin/login
-//   POST   /api/admin/extension-token
-//   POST   /api/admin/logout
-//   GET    /api/admin/sessions
-//   DELETE /api/admin/sessions/:id
-//   POST   /api/admin/change-password
-//   GET    /api/admin/verify
-//
-// The admin password belongs to this SERVER. The extension's admin page POSTs
-// the typed password to /api/admin/login and never stores it; the extension's
-// open config reads (/api/config etc.) stay unauthenticated.
 
 const express = require('express');
 const crypto = require('crypto');
@@ -36,8 +20,6 @@ const {
   requireServerAdminApi,
 } = require('../spine');
 
-// Constant-time compare for shared secrets, hashing first so the comparison
-// also hides length.
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const ha = crypto.createHash('sha256').update(a).digest();
@@ -45,14 +27,12 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-// Optional human session label from a login/setup body: trimmed, max 40 chars.
 function readLabel(raw) {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim().slice(0, adminStore.MAX_LABEL_CHARS);
   return trimmed || null;
 }
 
-// { ip, userAgent, label } for the session a login/setup is about to create.
 function loginMeta(req) {
   return {
     ip: clientIp(req),
@@ -61,9 +41,6 @@ function loginMeta(req) {
   };
 }
 
-// The employee's Location Review identity may be either directory address
-// field. Marks attribution follows the portal sign-in, so this is used when a
-// PC reports who is signed in (name resolution), not for binding.
 function directoryHasEmail(email) {
   const employees = store.get().employees || [];
   return employees.some(
@@ -71,8 +48,6 @@ function directoryHasEmail(email) {
   );
 }
 
-// Direct peer address only. Never use req.ip / X-Forwarded-For here: setup
-// protection must not be spoofable by a forwarding header.
 function peerAddress(req) {
   return String((req.socket && req.socket.remoteAddress) || '');
 }
@@ -82,9 +57,6 @@ function isLoopback(address) {
 }
 
 function setSessionCookie(res, token) {
-  // `Secure` is added only when Express itself sees this request as secure.
-  // With ELD_TRUST_PROXY set, req.secure already honors X-Forwarded-Proto from
-  // the trusted proxy; without it, the raw header must not be believed.
   const secure = !!(res.req && res.req.secure);
   res.setHeader(
     'Set-Cookie',
@@ -107,12 +79,6 @@ router.get('/api/admin/status', (req, res) => {
 });
 
 router.post('/api/admin/setup', async (req, res) => {
-  // First-run claim of the admin password. On a fresh server this route is the
-  // only unauthenticated write, so a LAN peer could otherwise race the operator
-  // (TOFU). Two protections, in order:
-  //   1. ELD_SETUP_TOKEN set -> the body must carry the same setupToken. This
-  //      also works behind a proxy, without trusting any forwarding header.
-  //   2. Unset -> only a loopback peer may set up (direct socket address).
   const setupToken = process.env.ELD_SETUP_TOKEN;
   if (setupToken) {
     if (!req.body || !safeEqual(req.body.setupToken, setupToken)) {
@@ -130,11 +96,8 @@ router.post('/api/admin/setup', async (req, res) => {
   const password = req.body && req.body.password;
   const r = await adminStore.setPassword(password);
   if (!r.ok) return res.status(400).json({ ok: false, error: r.error });
-  // Log the freshly-set password in as this browser's session.
   const v = await adminStore.verifyPassword(password, loginMeta(req));
   if (!v.ok) {
-    // The password IS set, but no session was issued (e.g. a lockout raced in).
-    // Say so instead of claiming a clean login that never happened.
     return res.status(201).json({
       ok: true,
       loggedIn: false,
@@ -154,9 +117,6 @@ router.post('/api/admin/login', async (req, res) => {
     const actor = `session:${adminStore.shortId(v.token)}`;
     audit(req, { action: 'admin.login', target: actor, outcome: 'ok' });
     try { bus.emit('admin.login', { actor }); } catch {}
-    // The session is carried by the HttpOnly cookie only. Returning the raw
-    // token in the body would let any script on this origin read a live
-    // session token, defeating HttpOnly - so it is deliberately omitted.
     return res.json({ ok: true });
   }
   if (v.locked) {
@@ -174,11 +134,6 @@ router.post('/api/admin/login', async (req, res) => {
   });
 });
 
-// Bearer-token login for non-browser clients (Chrome extension popup, seed
-// script). Same password check and per-IP lockout as /login, but returns the
-// token in the body because those clients cannot use the HttpOnly cookie.
-// RISK: the token is then readable by extension scripts/storage; it is a full
-// admin session. Prefer the cookie flow in browsers; revoke via /sessions.
 router.post('/api/admin/extension-token', async (req, res) => {
   const password = req.body && req.body.password;
   const v = await adminStore.verifyPassword(password, loginMeta(req));
@@ -198,10 +153,7 @@ router.post('/api/admin/extension-token', async (req, res) => {
 });
 
 router.post('/api/admin/logout', (req, res) => {
-  // Kill the session server-side too, not just the cookie.
   const token = currentAdminToken(req) || (req.get && req.get('x-admin-token'));
-  // Resolve the actor BEFORE dropping the token - afterwards it reads as
-  // 'anonymous' even though a real session performed the logout.
   const actor = auditActor(req);
   if (token) adminStore.dropToken(token);
   res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
@@ -209,7 +161,6 @@ router.post('/api/admin/logout', (req, res) => {
   audit(req, { action: 'admin.logout', target: actor, actor, outcome: 'ok' });
 });
 
-// Labelled sessions. Full tokens NEVER leave the server - only an 8-char id.
 router.get('/api/admin/sessions', requireAdminOrDevice, (req, res) => {
   const sessions = adminStore.listSessions(req.adminToken);
   res.json({ ok: true, sessions, max: adminStore.MAX_TOKENS });
@@ -260,10 +211,6 @@ router.post('/api/admin/change-password', requireAdminOrDevice, ...jsonBody('64k
   });
 });
 
-// ---------------------------------------------------------------- devices
-//
-// Device management is admin-session only: an approved device must never be
-// able to approve or revoke another device.
 
 router.get('/api/admin/enroll/pending', requireServerAdminApi, (req, res) => {
   res.json(deviceStore.listPending());
@@ -294,9 +241,6 @@ router.post('/api/admin/enroll/approve', requireServerAdminApi, ...jsonBody('64k
   res.json({ deviceId: result.deviceId, code: result.code });
 });
 
-// Bulk approval is what makes a mass rollout tolerable: one click for every
-// pending machine. Who actually uses each PC is tracked per sign-in, not per
-// binding — see POST /api/device/identity and the per-device activity log.
 router.post('/api/admin/enroll/approve-bulk', requireServerAdminApi, ...jsonBody('256kb'), (req, res) => {
   const raw = req.body && Array.isArray(req.body.requestIds) ? req.body.requestIds : null;
   if (!raw) {
@@ -348,7 +292,6 @@ router.get('/api/admin/devices', requireServerAdminApi, (req, res) => {
   res.json(deviceStore.listDevices());
 });
 
-// Who used this PC: the per-device sign-in timeline and activity log.
 router.get('/api/admin/devices/:deviceId/activity', requireServerAdminApi, (req, res) => {
   const deviceId = typeof req.params.deviceId === 'string' ? req.params.deviceId.trim() : '';
   const device = deviceStore.getDevice(deviceId);

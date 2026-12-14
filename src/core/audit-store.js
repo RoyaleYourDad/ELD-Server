@@ -1,22 +1,9 @@
 'use strict';
 
-// Append-only audit log for admin writes.
-//
-// File: data/audit.jsonl (one JSON object per line), rotated to
-// data/audit.jsonl.1 at ~2 MB. Same data-dir resolution and rotation
-// discipline as the trucks-guard alerts code in server.js:
-//   - ELD_DATA_DIR wins so the test suites stay isolated
-//   - rotate by rename; on Windows (cannot rename over an existing file) drop
-//     the old rotation first, exactly like tgRotateIfNeeded()
-//
-// The log is deliberately boring: no request bodies, no tokens, no passwords.
-// `log()` never throws and is fire-and-forget; a broken disk must not break a
-// write route.
 
 const fs = require('fs');
 const path = require('path');
 
-// Tests point this at a temp dir; production uses ./data next to this file.
 const { DATA_DIR } = require('./paths');
 const AUDIT_FILE = path.join(DATA_DIR, 'audit.jsonl');
 const AUDIT_ROTATED_FILE = `${AUDIT_FILE}.1`;
@@ -36,12 +23,10 @@ function rotateIfNeeded() {
     try {
       fs.renameSync(AUDIT_FILE, AUDIT_ROTATED_FILE);
     } catch {
-      // Windows cannot rename over an existing file; drop the old rotation.
       try { fs.unlinkSync(AUDIT_ROTATED_FILE); } catch {}
       fs.renameSync(AUDIT_FILE, AUDIT_ROTATED_FILE);
     }
   } catch {
-    // No file yet: nothing to rotate.
   }
 }
 
@@ -65,11 +50,6 @@ function cleanSummary(summary) {
   }
 }
 
-/**
- * Append one audit entry. Never throws, never returns anything useful.
- * Accepted fields: { at, actor, ip, ua, action, target, summary, revision,
- * outcome }. Missing/invalid fields are normalised.
- */
 function log(entry) {
   try {
     const e = entry && typeof entry === 'object' ? entry : {};
@@ -88,7 +68,6 @@ function log(entry) {
     rotateIfNeeded();
     fs.appendFileSync(AUDIT_FILE, `${JSON.stringify(record)}\n`);
   } catch {
-    // Fire-and-forget: auditing must never break the write it describes.
   }
 }
 
@@ -100,7 +79,6 @@ function readLines(file) {
   } catch {
     return out;
   }
-  // A crash mid-append can leave a partial last line; skip unparseable lines.
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     try {
@@ -115,16 +93,9 @@ function atMs(entry) {
   return Date.parse((entry && entry.at) || '') || 0;
 }
 
-/**
- * Newest-first read across the live file and its rotation.
- * Options: { limit, offset, action, target, since } (since = ISO string or epoch ms).
- * Returns an array (unchanged shape); use readPage() when the total is needed.
- */
 function matchingEntries({ action, target, since } = {}) {
   const sinceMs = typeof since === 'number' ? since : Date.parse(since || '') || 0;
 
-  // Rotated file is older than the live one: read it first so the merged list
-  // is oldest -> newest before the final reverse.
   let entries = readLines(AUDIT_ROTATED_FILE).concat(readLines(AUDIT_FILE));
 
   if (typeof action === 'string' && action) entries = entries.filter((e) => e.action === action);
@@ -133,7 +104,6 @@ function matchingEntries({ action, target, since } = {}) {
   }
   if (sinceMs) entries = entries.filter((e) => atMs(e) >= sinceMs);
 
-  // Stable newest-first: sort by timestamp, then keep append order for ties.
   return entries
     .map((e, i) => ({ e, i }))
     .sort((a, b) => atMs(b.e) - atMs(a.e) || b.i - a.i)
@@ -147,10 +117,6 @@ function read({ limit, offset, action, target, since } = {}) {
   return entries.slice(off, off + n);
 }
 
-/**
- * Same filters as read() plus the unpaged total, for pagination.
- * Returns { entries, total, offset }.
- */
 function readPage({ limit, offset, action, target, since } = {}) {
   const n = Math.max(1, Math.min(READ_MAX, Math.floor(Number(limit) || READ_DEFAULT)));
   const off = Math.max(0, Math.floor(Number(offset) || 0));

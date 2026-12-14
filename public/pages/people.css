@@ -1,17 +1,6 @@
-/* ==========================================================================
-   ELD Tools Hub — People page (directory / managers / marks, person drawer)
-   Every value comes from tokens.css. No literal color, size, radius, shadow,
-   or duration is declared here.
-
-   Selectors are scoped to the page root ([data-page="people"]) so they win
-   over the page's inline baseline styles regardless of stylesheet order.
-   ========================================================================== */
-
 [data-page="people"] {
   min-width: 0;
 }
-
-/* ---------------------------------------------------------------- segments */
 
 [data-page="people"] .people-segs {
   display: inline-flex;
@@ -52,8 +41,6 @@
   border-bottom-color: var(--c-text-1);
 }
 
-/* -------------------------------------------------------------- join line */
-
 [data-page="people"] .people-line {
   display: flex;
   flex-wrap: wrap;
@@ -63,8 +50,6 @@
   font-size: var(--fs-1);
   color: var(--c-text-3);
 }
-
-/* The clickable part of the join line is a quiet text button. */
 [data-page="people"] .people-line .ui-rowbtn {
   padding: 0;
   border: 0;
@@ -86,15 +71,11 @@
   border-radius: var(--r-control);
 }
 
-/* ----------------------------------------------------------------- muted */
-
 [data-page="people"] .people-muted {
   font-size: var(--fs-1);
   color: var(--c-text-3);
   overflow-wrap: anywhere;
 }
-
-/* --------------------------------------------------------------- structure */
 
 [data-page="people"] .people-section {
   display: flex;
@@ -116,8 +97,6 @@
   align-items: center;
   gap: var(--sp-2);
 }
-
-/* ------------------------------------------------------------- copy button */
 
 [data-page="people"] .people-copy {
   max-width: 100%;
@@ -143,8 +122,6 @@
   border-radius: var(--r-control);
 }
 
-/* ------------------------------------------------------------- key/value */
-
 [data-page="people"] .people-kv {
   display: grid;
   grid-template-columns: calc(var(--sp-16) + var(--sp-6)) 1fr;
@@ -165,8 +142,6 @@
   font-variant-numeric: var(--numeric);
   overflow-wrap: anywhere;
 }
-
-/* ------------------------------------------------------------ code blocks */
 
 [data-page="people"] .people-pre {
   margin: var(--sp-0);
@@ -201,8 +176,6 @@
   border-radius: var(--r-control);
 }
 
-/* ------------------------------------------------------- diff / validation */
-
 [data-page="people"] .people-diff {
   display: flex;
   flex-direction: column;
@@ -234,8 +207,6 @@
   overflow-wrap: anywhere;
 }
 
-/* --------------------------------------------------------- bulk-link modal */
-
 [data-page="people"] .people-modal-rows {
   display: flex;
   flex-direction: column;
@@ -250,13 +221,6 @@
   gap: var(--sp-2);
   align-items: center;
 }
-
-/* --------------------------------------------------------------- table cells */
-
-/* createTable writes fixed pixel widths on <col>; with table-layout: fixed
-   those widths dictate the table width, so one wide actions column forced the
-   whole table out of its card. People tables use percentage columns instead:
-   they fill the card and long values ellipsize inside the bounds. */
 [data-page="people"] .ui-table {
   min-width: 0;
 }
@@ -264,8 +228,6 @@
 [data-page="people"] .ui-table col {
   width: auto !important;
 }
-
-/* Directory: select, Name, Op ID, Internal ID, Email, ZMS email, Marks, actions */
 [data-page="people"] .people-table--directory {
   min-width: 880px;
 }
@@ -277,8 +239,6 @@
 [data-page="people"] .people-table--directory col:nth-child(6) { width: 20% !important; }
 [data-page="people"] .people-table--directory col:nth-child(7) { width: 8% !important; }
 [data-page="people"] .people-table--directory col:nth-child(8) { width: 11% !important; }
-
-/* Managers: Email, Name, Note, actions */
 [data-page="people"] .people-table--managers {
   min-width: 880px;
 }
@@ -286,8 +246,6 @@
 [data-page="people"] .people-table--managers col:nth-child(2) { width: 24% !important; }
 [data-page="people"] .people-table--managers col:nth-child(3) { width: 33% !important; }
 [data-page="people"] .people-table--managers col:nth-child(4) { width: 14% !important; }
-
-/* Marks: Employee, Source, Drivers, Marks, Alarms, Stale, Updated, actions */
 [data-page="people"] .people-table--marks {
   min-width: 960px;
 }
@@ -299,22 +257,13 @@
 [data-page="people"] .people-table--marks col:nth-child(6) { width: 8% !important; }
 [data-page="people"] .people-table--marks col:nth-child(7) { width: 14% !important; }
 [data-page="people"] .people-table--marks col:nth-child(8) { width: 14% !important; }
-
-/* The table no longer owns a vertical scrollport: a max-height that ignores
-   the filter bar above it made the sticky header pin outside the visible area
-   and look clipped. The page scrolls instead; only the x-axis scrolls here. */
 [data-page="people"] .ui-table-scroll {
   max-height: none;
 }
-
-/* Long values (names, emails, IDs) truncate instead of widening the table. */
 [data-page="people"] .ui-td:not(.ui-td--actions) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-
-/* Actions cell: compact gaps, but buttons never shrink, so they cannot spill
-   left over the Marks values. Column width leaves room for Open Edit ... */
 [data-page="people"] .ui-td--actions,
 [data-page="people"] .ui-th:last-child {
   padding-left: var(--sp-2);
@@ -329,8 +278,6 @@
   flex: none;
 }
 
-/* --------------------------------------------------------------- mono bits */
-
 [data-page="people"] .people-mono {
   font-family: var(--font-mono);
   font-size: var(--fs-1);
@@ -343,9 +290,6 @@
   color: var(--c-text-1);
   overflow-wrap: anywhere;
 }
-
-/* Which product a marks bucket belongs to. Rtelogs and ZMS keep separate mark
-   sets for the same employee, so every marks row is labelled. */
 [data-page="people"] .people-source-chip {
   display: inline-block;
   padding: 1px 7px;
@@ -357,8 +301,6 @@
   background: var(--c-surface-2, transparent);
   white-space: nowrap;
 }
-
-/* ------------------------------------------------------------------ narrow */
 
 @media (max-width: 900px) {
   [data-page="people"] .people-kv {

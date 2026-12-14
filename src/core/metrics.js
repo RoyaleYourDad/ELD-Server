@@ -1,28 +1,16 @@
 'use strict';
 
-// Zero-dependency in-process metrics.
-//
-// Bounded by construction: at most MAX_ROUTE_KEYS distinct route keys (the rest
-// aggregate into "other"), fixed histogram buckets (no unbounded sample arrays),
-// and a bounded status-code object.
-//
-// Integration:
-//   const metrics = require('./metrics');
-//   app.use(metrics.middleware());                     // early, before routes
-//   // inside each rate-limit helper, when it rejects:
-//   metrics.countRateLimit('handoff');                 // or 'marks' / 'trucksGuardAlerts'
 
 const MAX_ROUTE_KEYS = 200;
 const OVERFLOW_KEY = 'other';
 
-// Upper bounds in milliseconds. The final slot is "> last bound".
 const BUCKETS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
 const OVERFLOW_INDEX = BUCKETS.length;
 
 const since = new Date().toISOString();
 let totalRequests = 0;
 const byStatus = Object.create(null);
-const routes = new Map(); // key -> counters + histogram
+const routes = new Map();
 
 const RATE_LIMIT_NAMES = ['handoff', 'marks', 'trucksGuardAlerts'];
 const rateLimits = Object.create(null);
@@ -34,7 +22,6 @@ function newRoute() {
     errors4xx: 0,
     errors5xx: 0,
     r429: 0,
-    // Requests that actually entered the latency histogram (streams skipped).
     timed: 0,
     max: 0,
     buckets: new Array(BUCKETS.length + 1).fill(0),
@@ -42,8 +29,6 @@ function newRoute() {
 }
 
 function routeKeyOf(req) {
-  // Express sets req.route once a handler matched; the pattern contains :params
-  // so cardinality stays low. Unmatched requests all collapse into one key.
   const route = req.route;
   const base = typeof req.baseUrl === 'string' ? req.baseUrl : '';
   const pattern = route && typeof route.path === 'string' ? route.path : null;
@@ -65,9 +50,6 @@ function keyFor(rawKey) {
   return rawKey;
 }
 
-// An SSE connection's duration is its whole lifetime, not request latency.
-// Recording it would push the route's p95/max toward hours, so streamed
-// responses still count toward totals/status but never enter the histograms.
 function isStreamResponse(res) {
   try {
     const type = typeof res.getHeader === 'function' ? res.getHeader('content-type') : null;
@@ -103,7 +85,6 @@ function record(req, res, startNs) {
   }
 }
 
-/** Express middleware factory. Records on response finish, never on error. */
 function middleware() {
   return function metricsMiddleware(req, res, next) {
     const startNs = process.hrtime.bigint();
@@ -111,26 +92,20 @@ function middleware() {
       try {
         record(req, res, startNs);
       } catch {
-        // Metrics must never break a request.
       }
     });
     next();
   };
 }
 
-/** Call from a rate limiter when it refuses a request. */
 function countRateLimit(route) {
   const name = typeof route === 'string' ? route : 'other';
   rateLimits[name] = (rateLimits[name] || 0) + 1;
 }
 
 function percentile(entry, p) {
-  // Only timed (non-streamed) requests contribute; see record().
   const total = entry.timed;
   if (!total) return 0;
-  // Ceil so the rank is a 1-based count of samples. Without it a single sample
-  // (total * 0.5 = 0.5) is satisfied by the first bucket, reporting ~1ms
-  // regardless of the real latency.
   const target = Math.ceil(total * p);
   let seen = 0;
   for (let i = 0; i <= OVERFLOW_INDEX; i++) {
@@ -171,7 +146,6 @@ function snapshot() {
   };
 }
 
-/** Tests only: wipe counters. */
 function reset() {
   totalRequests = 0;
   for (const key of Object.keys(byStatus)) delete byStatus[key];

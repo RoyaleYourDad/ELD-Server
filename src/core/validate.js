@@ -1,7 +1,5 @@
 'use strict';
 
-// Validation for everything the admin can submit.
-// Every function returns { ok, value?, error? } so callers stay boring.
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -16,9 +14,6 @@ function str(v, max = 500) {
   return t;
 }
 
-// Numeric scalars (a JSON number such as 231) are accepted wherever a string
-// id is expected and compared as their string form. Rejecting them produced a
-// misleading "operatorId is required" for perfectly good payloads.
 function idStr(v, max = 500) {
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) return null;
@@ -27,16 +22,6 @@ function idStr(v, max = 500) {
   return str(v, max);
 }
 
-// Employee shape: { name, operatorId, internalId?, email?, zmsEmail? }.
-//   - operatorId: required (the numeric ID the extension emits).
-//   - internalId: optional; the internal-app employee id, unique when present.
-//   - email:      optional; the Rtelogs sign-in email, unique when present.
-//     Unlinked rows store null and get their email filled in later.
-//   - zmsEmail:   optional; the ZMS (beta.zmseld.com) sign-in email, unique
-//     when present. ZMS has no operator-id convention, so this field is the
-//     only way to resolve {{operator.id}} for a ZMS Copy Info click. It is a
-//     SEPARATE field from `email` because the same person may sign in to
-//     Rtelogs and ZMS with different addresses.
 function validateEmployee(input, { requireId = true } = {}) {
   if (!isPlainObject(input)) return { ok: false, error: 'Employee must be an object.' };
 
@@ -135,11 +120,6 @@ function validateButton(input) {
   const label = str(input.label, 200);
   if (!label) return { ok: false, error: 'Button label is required.' };
 
-  // The UI has used two names for the same action across versions:
-  // 'dom-selector' (admin console) and 'dom-copy' (extension popup + the
-  // runtime that actually reads the button). Accept both and normalize to
-  // 'dom-copy', which is what tools/copy-info/content.js and the ZMS runner
-  // branch on. Rejecting one of them silently dropped the button.
   const rawAction = str(input.actionType, 50) || 'template-export';
   const actionType =
     rawAction === 'dom-selector' || rawAction === 'dom-copy'
@@ -250,7 +230,6 @@ function validateTemplatesBundle(input) {
     out.warning = w.value;
   }
 
-  // Cross-reference: every referenced template must exist (after the update).
   const finalTemplates = out.templates;
   if (finalTemplates) {
     const ids = new Set(finalTemplates.map((t) => t.id));
@@ -269,24 +248,9 @@ function validateTemplatesBundle(input) {
   return { ok: true, value: out };
 }
 
-// ---------------------------------------------------------------------------
-// Employee diff (additive; used by dry-run + merge routes)
-// ---------------------------------------------------------------------------
 
 const EMPLOYEE_DIFF_FIELDS = ['name', 'operatorId', 'internalId', 'email', 'zmsEmail'];
 
-/**
- * Compare two employee lists keyed by operatorId.
- *
- * Returns:
- *   added:     [ <normalized employee> ]            rows present only in `next`
- *   changed:   [ { operatorId, fields: [ { name, from, to } ] } ]
- *   removed:   [ <normalized employee> ]            rows present only in `current`
- *   unchanged: [ operatorId ]                        identical rows
- *   errors:    [ string ]                           per-row validation problems
- *
- * Never throws: malformed rows are reported in `errors` and skipped.
- */
 function diffEmployees(current, next) {
   const errors = [];
   const curList = Array.isArray(current) ? current : [];

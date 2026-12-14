@@ -1,19 +1,6 @@
-/* ==========================================================================
-   ELD Tools Hub — Content page (templates master/detail + buttons)
-   Every value comes from tokens.css. No literal color, size, radius, shadow,
-   or duration is declared here.
-
-   Selectors are scoped to .content-page so they win over the page's inline
-   baseline styles regardless of stylesheet order.
-   ========================================================================== */
-
-/* --------------------------------------------------------------- page shell */
-
 .content-page {
   min-width: 0;
 }
-
-/* ---------------------------------------------------------------- segments */
 
 .content-page .content-segments {
   display: inline-flex;
@@ -53,13 +40,6 @@
   border-bottom-color: var(--c-text-1);
 }
 
-/* ----------------------------------------------------------- master/detail */
-/* Fixed-height split so the list and the editor scroll independently and the
-   action bar can stick to the bottom of the editor's own scroll box. The
-   subtraction covers the shell chrome (topbar, strip), the page's own vertical
-   padding, the segment bar, and slack, so the editor's bottom edge — and with
-   it the sticky action bar — never falls below the viewport. */
-
 .content-page .content-split {
   display: flex;
   align-items: stretch;
@@ -69,8 +49,6 @@
   height: calc(100vh - var(--h-topbar) - var(--h-strip) - var(--h-segment) - var(--sp-16) - var(--sp-12));
   max-height: calc(100vh - var(--h-topbar) - var(--h-strip) - var(--h-segment) - var(--sp-16) - var(--sp-12));
 }
-
-/* ----------------------------------------------------------------- sidebar */
 
 .content-page .content-list {
   display: flex;
@@ -157,10 +135,6 @@
   white-space: nowrap;
 }
 
-/* ------------------------------------------------------------------ editor */
-/* min-width: 0 is load-bearing: without it the flex item refuses to shrink and
-   the action bar is pushed outside the viewport. */
-
 .content-page .content-editor {
   flex: 1 1 auto;
   min-width: 0;
@@ -208,8 +182,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Sticky action bar — the Save/Delete/Revert row must stay on screen. */
-
 .content-page .content-editor-actions {
   position: sticky;
   bottom: 0;
@@ -224,8 +196,6 @@
   border-top: var(--bw) solid var(--c-border);
 }
 
-/* ------------------------------------------------------------- form fields */
-
 .content-page .content-editor .ui-input,
 .content-page .content-editor .ui-textarea {
   width: 100%;
@@ -239,8 +209,6 @@
 .content-page .content-editor .ui-textarea.ui-input--mono {
   min-height: calc(var(--sp-16) * 4 + var(--sp-1));
 }
-
-/* ----------------------------------------------------------------- preview */
 
 .content-page .content-preview {
   margin: var(--sp-0);
@@ -264,8 +232,6 @@
   font-size: var(--fs-1);
   color: var(--c-text-3);
 }
-
-/* ------------------------------------------------------------------- usage */
 
 .content-page .content-usage {
   display: flex;
@@ -313,8 +279,6 @@
   color: var(--c-text-3);
 }
 
-/* ------------------------------------------------------------------ misc */
-
 .content-page .content-link {
   color: var(--c-link);
   text-decoration: none;
@@ -347,8 +311,6 @@
   flex-direction: column;
   gap: var(--sp-1);
 }
-
-/* --------------------------------------------------- template reference */
 
 .content-page .content-editor-head-right {
   display: flex;
@@ -567,10 +529,6 @@
   font-size: var(--fs-1);
   color: var(--c-text-3);
 }
-
-/* ------------------------------------------------------------------ narrow */
-/* Single column: the list sits above the editor, the page scrolls, and the
-   action bar sticks to the bottom of that page scroll. */
 
 @media (max-width: 900px) {
   .content-page .content-split {

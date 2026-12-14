@@ -1,19 +1,5 @@
 'use strict';
 
-// Config revision history + full snapshots.
-//
-// Every config write can record a history line and a full snapshot:
-//
-//   data/config-history.jsonl                 one JSON object per line
-//   data/config-snapshots/<revision>.json     the full config at that revision
-//
-// The JSONL is capped at 2 MB (rotated to .1, same discipline as the
-// trucks-guard alert log) and only the newest MAX_SNAPSHOTS snapshot files are
-// kept. All writes respect ELD_DATA_DIR exactly like store.js.
-//
-// Integration: call snapshot(savedConfig, { actor, action }) inside the
-// server's touch() helper (after store.save()). This module never calls
-// start-up work on require.
 
 const fs = require('fs');
 const path = require('path');
@@ -64,12 +50,10 @@ function rotateIfNeeded() {
     try {
       fs.renameSync(HISTORY_FILE, HISTORY_ROTATED_FILE);
     } catch {
-      // Windows cannot rename over an existing file; drop the old rotation.
       try { fs.unlinkSync(HISTORY_ROTATED_FILE); } catch {}
       fs.renameSync(HISTORY_FILE, HISTORY_ROTATED_FILE);
     }
   } catch {
-    // No file yet.
   }
 }
 
@@ -96,12 +80,6 @@ function pruneSnapshots() {
   }
 }
 
-/**
- * Record a snapshot of `config` (the config AS SAVED, so its revision is the
- * resulting revision) and append a history line.
- *
- * Returns the history record, or null when config is unusable.
- */
 function snapshot(config, { actor = null, action = 'save' } = {}) {
   if (!config || typeof config !== 'object') return null;
   const revision = Number.isFinite(config.revision) ? config.revision : 0;
@@ -129,7 +107,6 @@ function snapshot(config, { actor = null, action = 'save' } = {}) {
   }
 }
 
-/** History rows, newest first. Never throws on a corrupt line. */
 function list(limit = 50) {
   const n = Math.max(1, Math.min(500, Math.floor(Number(limit) || 50)));
   let raw = '';
@@ -150,7 +127,6 @@ function list(limit = 50) {
   return rows.slice(0, n);
 }
 
-/** Full stored snapshot for a revision, or null when gone/corrupt. */
 function readSnapshot(revision) {
   const file = snapshotPath(revision);
   if (!file) return null;

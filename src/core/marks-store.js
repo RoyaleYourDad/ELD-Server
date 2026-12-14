@@ -1,89 +1,28 @@
 'use strict';
 
-// Location Review checked-marks store (per-employee, server-side).
-//
-// The extension's Location Review panel keeps its checked marks in
-// chrome.storage.local under 'locationReviewMarks', keyed by driverUid:
-//
-//   { [driverUid]: { __meta: { at, markKey }, [itemId]: { s, t, ms } } }
-//
-// This store holds one bucket per EMPLOYEE EMAIL (the canonical employee key
-// in the config directory). The marks content is opaque to the server except
-// for light shape validation - the server never interprets itemId semantics.
-//
-// File: data/location-marks.json
-//   {
-//     [bucketKey]: {
-//       marks:     <locationReviewMarks-shaped object>,
-//       updatedAt: ISO string,
-//       revision:  int (per-bucket, bumped on every write),
-//       history:   [ { at, revision, action: 'push'|'pull'|'admin'|'wipe',
-//                      driverCount, markCount, by } ]   // capped, FIFO
-//     },
-//     $meta: { lastPrune: { at, days, pruned: [bucketKey], by } | null }
-//   }
-//
-// BUCKET KEYS - one employee can own TWO buckets, one per product:
-//   "<email>"          Rtelogs marks       (the historical shape, unchanged)
-//   "zms:<email>"      ZMS marks
-// The two products have separate driver-id spaces and separate login emails,
-// so mixing them in one bucket made every ZMS row an "orphan" against the
-// Rtelogs driver index. Both keys resolve back to the SAME employee record
-// (see bucketIdentity), so the admin UI still shows one person with two sets.
-//
-// '$meta' can never collide with a bucket key: an Rtelogs key is an email and
-// an email always contains '@'; a ZMS key is "zms:" + a valid email.
-//
-// Every write goes to a temp file first, then renames over the real file -
-// the same crash-safety rule store.js / registry-store.js use.
 
 const fs = require('fs');
 const path = require('path');
 
-// Tests point this at a temp dir; production uses ./data next to this file.
 const { DATA_DIR } = require('./paths');
 const MARKS_FILE = path.join(DATA_DIR, 'location-marks.json');
-// Read-only driver index produced by index-crawler.js. Joins resolve a marks
-// driver key to a name/company; the file is never written from here.
 const INDEX_FILE = path.join(DATA_DIR, 'drivers-index.json');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// Plain 36-char lowercase UUID: the shape driver-index uids use.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_HISTORY = 50;
-const MAX_MARKS_BYTES = 2 * 1024 * 1024; // 2 MB, matches the PUT route's 413
-const MS_MAX = 9999999999999; // 13 digits: millisecond timestamps
-// Rtelogs driver keys are compound/UUID-ish and ran 73 chars in production -
-// the old 64 cap rejected REAL data (push looped on 400s). 256 covers UUID +
-// prefix composites with headroom; the 2 MB cap stays the real size gate.
+const MAX_MARKS_BYTES = 2 * 1024 * 1024;
+const MS_MAX = 9999999999999;
 const MAX_KEY_CHARS = 256;
 
-// ---------------------------------------------------------------- bucket keys
-//
-// A bucket is identified by a string that encodes BOTH the product and the
-// employee:
-//
-//   "driver@example.com"      -> { source: 'rtelogs', email: 'driver@example.com', key }
-//   "zms:driver@example.com"  -> { source: 'zms',     email: 'driver@example.com', key }
-//
-// Keeping the email inside the key means one lookup still resolves the employee
-// record for both, while the two mark SETS stay physically separate (their
-// driver ids come from different systems and must never merge or be compared
-// against the same index).
 const ZMS_BUCKET_PREFIX = 'zms:';
 
-/** Build the bucket key for a product + employee email. */
 function bucketKeyFor(email, source = 'rtelogs') {
   const base = String(email || '').trim().toLowerCase();
   if (!base) return '';
   return source === 'zms' ? `${ZMS_BUCKET_PREFIX}${base}` : base;
 }
 
-/**
- * Split a bucket key into its product and employee email.
- * Returns { key, source, email }. `source` is 'zms' or 'rtelogs'; `email` is
- * the employee email (never the prefixed form) so callers can look staff up.
- */
 function bucketIdentity(key) {
   const raw = typeof key === 'string' ? key : String(key == null ? '' : key);
   if (raw.startsWith(ZMS_BUCKET_PREFIX)) {
@@ -92,16 +31,6 @@ function bucketIdentity(key) {
   return { key: raw, source: 'rtelogs', email: raw };
 }
 
-/**
- * LEGACY MIGRATION: before ZMS had its own bucket, a ZMS mark set was pushed
- * into the employee's RTELOGS bucket, distinguished only by the "zms:" driver
- * key prefix. That left Rtelogs buckets full of ZMS driver keys (every one of
- * them an orphan against the Rtelogs index).
- *
- * splitLegacyZmsMarks(marks) returns { rtelogs, zms } - the two sets separated
- * by driver-key prefix. Callers use it to move the ZMS keys into the proper
- * "zms:<email>" bucket. Pure; never mutates its input.
- */
 function splitLegacyZmsMarks(marks) {
   const rtelogs = {};
   const zms = {};
@@ -112,23 +41,6 @@ function splitLegacyZmsMarks(marks) {
   return { rtelogs, zms };
 }
 
-/**
- * One-shot migration: move every legacy "zms:" driver key out of its employee's
- * RTELOGS bucket and into that employee's ZMS bucket.
- *
- * Before ZMS had its own bucket, a ZMS mark set was pushed into the employee's
- * Rtelogs bucket, told apart only by the "zms:" driver-key prefix. Those keys
- * are orphans against the Rtelogs index, so they polluted the admin orphan
- * report until someone opened their panel (the lazy self-heal).
- *
- * @param {Array} employees  the config directory (for the zmsEmail mapping)
- * @param {object} opts      { dryRun, by, actorDetail }
- * @returns {{ ok, dryRun, migrated: Array, skipped: Array, totalMoved }}
- *   migrated: [{ employee, from, to, moved }]  - buckets that had ZMS keys
- *   skipped:  [{ employee, reason, moved }]    - keys left where they were
- *
- * Idempotent: a second run finds nothing to move.
- */
 function migrateLegacyZms(employees, { dryRun = false, by = 'admin', actorDetail = null } = {}) {
   const store = load();
   const migrated = [];
@@ -137,15 +49,12 @@ function migrateLegacyZms(employees, { dryRun = false, by = 'admin', actorDetail
 
   for (const [bucketKey, bucket] of Object.entries(store)) {
     if (bucketKey === '$meta' || !isPlainObject(bucket) || !isPlainObject(bucket.marks)) continue;
-    // Only RTELOGS buckets can hold legacy ZMS keys.
     if (bucketIdentity(bucketKey).source !== 'rtelogs') continue;
 
     const split = splitLegacyZmsMarks(bucket.marks);
     const moved = Object.keys(split.zms).length;
     if (!moved) continue;
 
-    // The ZMS bucket is keyed by the employee's ZMS EMAIL, which is usually a
-    // different address from the Rtelogs one.
     const employee = employeeForBucket(employees, bucketKey);
     const zmsEmail =
       employee && typeof employee.zmsEmail === 'string' && employee.zmsEmail.trim()
@@ -164,7 +73,6 @@ function migrateLegacyZms(employees, { dryRun = false, by = 'admin', actorDetail
 
     const toKey = bucketKeyFor(zmsEmail, 'zms');
     const existing = store[toKey];
-    // Never clobber ZMS marks that are already there: the existing bucket wins.
     const merged = {
       ...(existing && isPlainObject(existing.marks) ? existing.marks : {}),
       ...split.zms,
@@ -176,7 +84,6 @@ function migrateLegacyZms(employees, { dryRun = false, by = 'admin', actorDetail
     if (dryRun) continue;
 
     putMarks(toKey, merged, { by, actorDetail: actorDetail || `migration from ${bucketKey}` });
-    // Re-read: putMarks may have re-ordered/normalized the object.
     const fresh = getBucket(bucketKey);
     const freshSplit = splitLegacyZmsMarks(fresh ? fresh.marks : {});
     putMarks(bucketKey, freshSplit.rtelogs, { by, actorDetail: 'legacy zms keys moved out' });
@@ -185,7 +92,6 @@ function migrateLegacyZms(employees, { dryRun = false, by = 'admin', actorDetail
   return { ok: true, dryRun, migrated, skipped, totalMoved };
 }
 
-/** The employee who owns a bucket: match on `email` (Rtelogs) or `zmsEmail`. */
 function employeeForBucket(employees, key) {
   const { source, email } = bucketIdentity(key);
   const list = Array.isArray(employees) ? employees : [];
@@ -194,8 +100,6 @@ function employeeForBucket(employees, key) {
     (e) => e && typeof e[field] === 'string' && e[field].trim().toLowerCase() === email
   );
   if (hit) return hit;
-  // Fall back to the other link so an employee whose ZMS mail is not set still
-  // shows a name when the addresses happen to match.
   return (
     list.find(
       (e) =>
@@ -230,7 +134,6 @@ function normalizeHistory(raw) {
       action: typeof h.action === 'string' ? h.action.slice(0, 24) : 'unknown',
       driverCount: Number.isFinite(h.driverCount) ? h.driverCount : null,
       markCount: Number.isFinite(h.markCount) ? h.markCount : null,
-      // Additive delta fields (older entries simply lack them -> null).
       added: Number.isFinite(h.added) ? h.added : null,
       removed: Number.isFinite(h.removed) ? h.removed : null,
       addedDrivers: Number.isFinite(h.addedDrivers) ? h.addedDrivers : null,
@@ -306,18 +209,13 @@ function save(store) {
   return store;
 }
 
-// Tests only: drop the in-memory cache so the file is re-read from disk.
 function reload() {
   cache = null;
   return load();
 }
 
-// ---------------------------------------------------------------- validation
 
 function validateItem(uid, itemId, val) {
-  // Legacy form: the very first Location Review versions stored the bare
-  // state string. Reading still supports it, so importing/restoring an old
-  // export must not be rejected here.
   if (typeof val === 'string') {
     if (val !== 'ok' && val !== 'alarm') {
       return `driver "${uid}" item "${itemId}": state must be "ok" or "alarm".`;
@@ -343,12 +241,6 @@ function validateItem(uid, itemId, val) {
   return null;
 }
 
-/**
- * Light shape validation of a locationReviewMarks-shaped object. The content
- * stays opaque (itemId semantics are the extension's business); only the
- * envelope is checked so junk cannot be written to disk.
- * Returns { ok, marks } or { ok: false, error, oversized? }.
- */
 function validateMarks(marks) {
   if (marks === undefined || marks === null) return { ok: false, error: 'marks is required.' };
   if (!isPlainObject(marks)) return { ok: false, error: 'marks must be a JSON object.' };
@@ -404,7 +296,6 @@ function validateMarks(marks) {
   return { ok: true, marks };
 }
 
-// -------------------------------------------------------------------- counts
 
 function countBucket(marks) {
   let driverCount = 0;
@@ -418,10 +309,6 @@ function countBucket(marks) {
   return { driverCount, markCount };
 }
 
-/**
- * Item-level identity set: driverUid + itemId composite. Used for the cheap
- * before/after delta on each history entry.
- */
 function itemIdSet(marks) {
   const set = new Set();
   for (const [uid, bucket] of Object.entries(marks || {})) {
@@ -451,11 +338,6 @@ function setDelta(prev, next) {
   return { added, removed };
 }
 
-/**
- * Append a history entry. `prevMarks` is the marks object BEFORE the write, so
- * the delta can be computed by set difference. Callers that don't pass it get
- * null deltas (e.g. legacy restores where the prior state is unknown).
- */
 function recordHistory(bucket, { action, by, actorDetail, prevMarks }) {
   const { driverCount, markCount } = countBucket(bucket.marks);
   const entry = {
@@ -481,23 +363,12 @@ function recordHistory(bucket, { action, by, actorDetail, prevMarks }) {
   }
 }
 
-// ---------------------------------------------------------------------- API
 
 function getBucket(email) {
   const key = String(email || '').toLowerCase();
   return load()[key] || null;
 }
 
-/**
- * Full replace of one employee's marks. Bumps the per-email revision, stamps
- * updatedAt and records a history entry (capped FIFO at MAX_HISTORY).
- *
- * The history entry now carries an item/driver delta versus the previous
- * state. A caller may pass a richer actor:
- *   by:          short actor string (kept as-is for compatibility)
- *   actorDetail: optional extra context, stored alongside `by`
- * e.g. putMarks(email, marks, { by: 'session:ab12cd34', actorDetail: 'admin UI push' })
- */
 function putMarks(email, marks, { action = 'push', by = null, actorDetail = null } = {}) {
   const key = String(email || '').toLowerCase();
   const store = load();
@@ -513,7 +384,6 @@ function putMarks(email, marks, { action = 'push', by = null, actorDetail = null
   return { revision: bucket.revision, updatedAt: bucket.updatedAt, ...counts };
 }
 
-/** Admin wipe: empty the marks, keep the bucket (history survives). */
 function wipe(email, { by = 'admin', actorDetail = null } = {}) {
   const key = String(email || '').toLowerCase();
   const store = load();
@@ -528,16 +398,10 @@ function wipe(email, { by = 'admin', actorDetail = null } = {}) {
   return { revision: bucket.revision, updatedAt: bucket.updatedAt };
 }
 
-/** Admin restore: same as putMarks but always recorded with by='admin'. */
 function restore(email, marks, { by = 'admin', actorDetail = null } = {}) {
   return putMarks(email, marks, { action: 'admin', by, actorDetail });
 }
 
-/**
- * Gardener's tool: delete every bucket not updated within `days`.
- * Deleted buckets take their history with them; what was pruned is recorded
- * under $meta.lastPrune so admin clients can show the last sweep.
- */
 function pruneOlderThan(days, { by = 'admin' } = {}) {
   const d = Math.max(1, Math.min(3650, Math.floor(Number(days) || 0)));
   const cutoff = Date.now() - d * 24 * 60 * 60 * 1000;
@@ -559,10 +423,6 @@ function pruneOlderThan(days, { by = 'admin' } = {}) {
   return { pruned, days: d };
 }
 
-/**
- * Newest mark timestamp for one driver bucket: max `ms` across its items,
- * falling back to `__meta.at`. Returns 0 when the bucket has no usable time.
- */
 function newestMarkAt(bucket) {
   if (!isPlainObject(bucket)) return 0;
   let newest = 0;
@@ -590,12 +450,6 @@ function staleDriverCount(marks, ttlMs = 8 * 24 * 60 * 60 * 1000) {
   return n;
 }
 
-/**
- * Compute which driver buckets inside ONE employee bucket are stale (newest
- * mark older than `cutoff`). Pure: never mutates or saves. Returns
- * { removed: [markKey], kept }. Shared by pruneDrivers() and
- * pruneDriversAll() so the two cannot drift.
- */
 function planDriverPrune(bucket, cutoff) {
   const removed = [];
   let kept = 0;
@@ -616,7 +470,6 @@ function planDriverPrune(bucket, cutoff) {
   return { removed, kept };
 }
 
-/** Apply a computed prune plan to a bucket in place. Returns nothing. */
 function applyDriverPrune(bucket, removed, { by, actorDetail }) {
   const nextMarks = {};
   for (const [markKey, driverBucket] of Object.entries(bucket.marks || {})) {
@@ -629,17 +482,6 @@ function applyDriverPrune(bucket, removed, { by, actorDetail }) {
   recordHistory(bucket, { action: 'prune-drivers', by, actorDetail, prevMarks });
 }
 
-/**
- * Per-driver prune. Removes driver buckets inside an employee's marks whose
- * newest mark is older than `ttlDays`.
- *
- * TTL is judged PER DRIVER BUCKET by its newest mark (max item `ms`, else
- * `__meta.at`) - never per item - so a bucket that still holds a recent alarm
- * is never destroyed just because some older items sit beside it.
- *
- * Emits a revision bump + a history entry ONLY when something is actually
- * removed; an empty sweep is a strict no-op (no revision bump, no save).
- */
 function pruneDrivers(email, { ttlDays, dryRun = false, by = 'admin', actorDetail = null } = {}) {
   const key = String(email || '').toLowerCase();
   const days = Number(ttlDays);
@@ -667,13 +509,6 @@ function pruneDrivers(email, { ttlDays, dryRun = false, by = 'admin', actorDetai
   return { ok: true, email: key, removed, kept, dryRun: false, revision: bucket.revision, updatedAt: bucket.updatedAt };
 }
 
-/**
- * Prune driver buckets across ALL employee buckets in ONE load/save cycle.
- * pruneDrivers() persists per employee, so calling it in a loop rewrote the
- * whole marks file once per bucket; this does all the work in memory and saves
- * once. Returns one result per employee that had at least one removal (or every
- * bucket when `dryRun` is set).
- */
 function pruneDriversAll({ ttlDays, dryRun = false, by = 'admin', actorDetail = null } = {}) {
   const days = Number(ttlDays);
   if (!Number.isFinite(days) || days <= 0) {
@@ -709,14 +544,6 @@ function pruneDriversAll({ ttlDays, dryRun = false, by = 'admin', actorDetail = 
   return { ok: true, results, removedTotal: results.reduce((n, r) => n + r.removed.length, 0), dryRun: !!dryRun };
 }
 
-/**
- * Admin summary rows (one per BUCKET) joined against the employees directory,
- * plus totals for the overview cards. Sorted newest-updated first.
- *
- * An employee can own two buckets (Rtelogs + ZMS). Each row carries `source`
- * and `email` so the UI can group them under one person while still showing the
- * two mark sets separately.
- */
 function statusRows(employees) {
   const store = load();
 
@@ -729,15 +556,10 @@ function statusRows(employees) {
     const employee = employeeForBucket(employees, bucketKey);
     const last = bucket.history[bucket.history.length - 1] || null;
     rows.push({
-      // `email` stays the BUCKET KEY (callers use it to address the bucket);
-      // `employeeEmail` is the clean address the staff record is keyed by.
       email: bucketKey,
       employeeEmail: identity.email,
       source: identity.source,
       name: (employee && employee.name) || null,
-      // The stable cross-product join key. Two buckets for one person can have
-      // DIFFERENT emails (their Rtelogs and ZMS logins), so grouping by email
-      // would show them as two people.
       operatorId: (employee && employee.operatorId != null) ? String(employee.operatorId) : null,
       internalId: (employee && employee.internalId) || null,
       driverCount,
@@ -749,7 +571,6 @@ function statusRows(employees) {
       staleDrivers: staleDriverCount(bucket.marks),
       historyCount: bucket.history.length,
       lastAction: last ? { action: last.action, by: last.by, at: last.at } : null,
-      // Tiny per-bucket activity trend for clients (oldest -> newest).
       trend: bucket.history.slice(-20).map((h) => (Number.isFinite(h.markCount) ? h.markCount : 0)),
     });
   }
@@ -777,14 +598,9 @@ function statusRows(employees) {
 function historyOf(email) {
   const bucket = getBucket(email);
   if (!bucket) return null;
-  // Newest first for the timeline view.
   return bucket.history.slice().reverse();
 }
 
-/**
- * Combined export (one JSON file with every employee's bucket).
- * Full buckets on purpose - this is the admin's backup/restore artifact.
- */
 function exportAll() {
   const store = load();
   const out = {};
@@ -801,28 +617,7 @@ function exportAll() {
   };
 }
 
-// ------------------------------------------------------- driver-index join
-//
-// The driver index (drivers-index.json, built by index-crawler.js) keys its
-// drivers by plain 36-char lowercase UUIDs. Marks buckets, however, are keyed
-// by whatever driverUid the client sent: production data is ~89% plain UUIDs
-// and ~10% 73-char compound keys `uuidA:uuidB` where only the TRAILING uuid
-// matches an index uid. `normalizeDriverKey` bridges the two key spaces.
 
-/**
- * normalizeDriverKey(key): resolve a MARKS DRIVER key to an index lookup value.
- *   - trim the key
- *   - if it contains ':', take everything after the LAST colon
- *   - validate that the result is UUID-shaped
- *   - return { key, normalized, compound, source }
- *
- * ZMS driver ids are plain numbers scoped to a ZMS company, and no Rtelogs
- * driver-index entry can ever describe them. They are therefore reported with
- * source: 'zms' and `lookup: false`, which tells the admin views "this is a
- * real, resolvable row - just not from this index" instead of counting it as
- * an orphan. The raw key is still returned as `normalized` when nothing valid
- * is found, so callers can show unmatched keys without losing the original.
- */
 function normalizeDriverKey(key) {
   const raw = typeof key === 'string' ? key : String(key == null ? '' : key);
   const trimmed = raw.trim();
@@ -833,7 +628,6 @@ function normalizeDriverKey(key) {
       normalized: trimmed,
       compound: true,
       source: 'zms',
-      // Not resolvable through drivers-index.json; callers must not mark it orphan.
       lookup: false,
       zmsCompanyId: zms[1],
       zmsDriverId: zms[2],
@@ -846,8 +640,6 @@ function normalizeDriverKey(key) {
   return { key: raw, normalized, compound, source: 'rtelogs', lookup: true };
 }
 
-// Tiny mtime-keyed index cache: read+parse the 139 KB index at most once per
-// file version. Tolerates a missing/corrupt file (returns an empty resolver).
 let indexCache = { mtimeMs: null, map: null };
 
 function loadDriverIndex() {
@@ -855,7 +647,6 @@ function loadDriverIndex() {
   try {
     mtimeMs = fs.statSync(INDEX_FILE).mtimeMs;
   } catch {
-    // No index yet: resolve nothing.
     indexCache = { mtimeMs: null, map: new Map() };
     return indexCache.map;
   }
@@ -881,28 +672,16 @@ function loadDriverIndex() {
       }
     }
   } catch {
-    // Corrupt index: behave as if it were empty (everything is an orphan).
   }
   indexCache = { mtimeMs, map };
   return map;
 }
 
-/** Tests only: drop the index cache so the next read re-parses the file. */
 function reloadIndex() {
   indexCache = { mtimeMs: null, map: null };
   return loadDriverIndex();
 }
 
-/**
- * Per-driver rows for one bucket, joined against the driver index.
- * Returns { ok, email, source, rows, totals }. Never throws on corrupt
- * marks/index. Rows sort by alarmCount desc, then lastMarkAt desc.
- *
- * `email` may be either bucket key form: the plain employee email (Rtelogs) or
- * "zms:<email>" (ZMS). A ZMS bucket's driver ids are ZMS ids, so they are
- * reported resolved (name from the mark itself) instead of being looked up in
- * drivers-index.json - where they could only ever be "orphans".
- */
 function detailFor(email) {
   const key = String(email || '').toLowerCase();
   const bucket = getBucket(key);
@@ -928,11 +707,8 @@ function detailFor(email) {
       if (!lastMarkAt && isPlainObject(driverBucket.__meta) && Number.isFinite(driverBucket.__meta.at)) {
         lastMarkAt = driverBucket.__meta.at;
       }
-      // Only treat a bucket as a driver row when it actually has marks.
       if (!itemIds.length) continue;
       const norm = normalizeDriverKey(markKey);
-      // A ZMS driver id is not in drivers-index.json and never will be: report
-      // it as its own resolvable row rather than an orphan.
       const isZmsDriver = norm.source === 'zms' || bucketSource === 'zms';
       const hit = isZmsDriver ? null : index.get(norm.normalized) || null;
       rows.push({
@@ -947,8 +723,6 @@ function detailFor(email) {
         alarmCount,
         okCount,
         lastMarkAt: lastMarkAt || null,
-        // A ZMS row is NOT an orphan: it belongs to a real ZMS driver we simply
-        // do not index here. Only Rtelogs keys that miss the index are orphans.
         orphan: isZmsDriver ? false : !hit,
       });
     }
@@ -971,10 +745,6 @@ function detailFor(email) {
   return { ok: true, email: key, source: bucketSource, rows, totals };
 }
 
-/**
- * Every `s === 'alarm'` item across every employee, joined to the index.
- * Newest first (by item ms, then time string). `limit` caps the result.
- */
 function alarmsAcrossAll({ limit = 200 } = {}) {
   const cap = Math.max(1, Math.min(1000, Math.floor(Number(limit) || 200)));
   const store = load();
@@ -999,8 +769,6 @@ function alarmsAcrossAll({ limit = 200 } = {}) {
           driverUid: norm.normalized,
           source: isZmsDriver ? 'zms' : 'rtelogs',
           driverName: hit ? hit.name : null,
-          // `company` stays the NAME here for backward compatibility; the
-          // explicit uid/name pair removes the ambiguity.
           company: hit ? hit.companyName : null,
           companyUid: hit ? hit.companyUid : null,
           companyName: hit ? hit.companyName : null,
@@ -1016,23 +784,15 @@ function alarmsAcrossAll({ limit = 200 } = {}) {
   return rows.slice(0, cap);
 }
 
-/**
- * Data-quality report on the join between marks keys and the driver index.
- * Direct = plain key that hit the index; compound = a `uuidA:uuidB` key (with
- * normalizedMatches = how many of those resolved via the trailing uuid);
- * orphans = keys that resolved to nothing.
- */
 function joinReport() {
   const store = load();
   const index = loadDriverIndex();
-  const seen = new Map(); // markKey -> { normalized, employees:Set }
+  const seen = new Map();
 
   let totalKeys = 0;
   let directMatches = 0;
   let compoundKeys = 0;
   let normalizedMatches = 0;
-  // ZMS keys are not orphans - they are simply not in the Rtelogs index. Count
-  // them separately so the data-quality report stays meaningful for both.
   let zmsKeys = 0;
 
   for (const [email, bucket] of Object.entries(store)) {
@@ -1078,7 +838,6 @@ function joinReport() {
   };
 }
 
-/** Cheap change token for a per-email GET (hash of identity + revision). */
 function etagFor(email, revision, updatedAt) {
   const crypto = require('crypto');
   const h = crypto
@@ -1114,14 +873,12 @@ module.exports = {
   exportAll,
   etagFor,
   emptyStore,
-  // bucket-key helpers (one employee, one bucket per product)
   ZMS_BUCKET_PREFIX,
   bucketKeyFor,
   bucketIdentity,
   employeeForBucket,
   splitLegacyZmsMarks,
   migrateLegacyZms,
-  // join / data-quality additions
   normalizeDriverKey,
   loadDriverIndex,
   reloadIndex,

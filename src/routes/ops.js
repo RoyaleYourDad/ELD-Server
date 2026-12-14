@@ -1,18 +1,5 @@
-﻿'use strict';
+'use strict';
 
-// Ops / integrity surface: metrics, jobs, backups, search, people overview,
-// storage stats and a read-only token probe.
-//
-//   GET    /api/metrics   GET /api/jobs   POST /api/jobs/:name/run
-//   POST   /api/backup    GET /api/backups
-//   GET    /api/backups/:name   DELETE /api/backups/:name
-//   POST   /api/backups/:name/restore   POST /api/backups/import
-//   GET    /api/search    GET /api/people/:email/overview
-//   GET    /api/storage   POST /api/registry/test/:email
-//
-// A plain router now: authentication, audit and the event bus come from the
-// spine, so this file no longer needs a factory or injected write helpers.
-// probeToken is exported separately so a test can drive it directly.
 
 const express = require('express');
 const fs = require('fs');
@@ -32,15 +19,10 @@ const writeHelpers = require('../core/write-helpers');
 const alertsStore = require('../core/alerts-store');
 const { DATA_DIR } = require('../core/paths');
 const { requireAdminOrDevice, jsonBody } = require('../middleware/device-auth');
-// Same full-config validation the live import/restore routes use. A backup is
-// untrusted input: backup.validate() only checks the envelope (and an optional
-// checksum), so applying its payload verbatim could write arbitrary shapes.
 const { validateConfig } = require('./config');
 
 const audit_ = writeHelpers.audit;
 const router = express.Router();
-// Reuse the alerts store's constants instead of duplicating them, so the
-// storage report can never drift from the store's actual rotation threshold.
 const ALERTS_FILE = alertsStore.ALERTS_FILE;
 const ALERTS_ROTATED = alertsStore.ALERTS_ROTATED_FILE;
 const ALERTS_MAX_BYTES = alertsStore.ALERTS_MAX_BYTES;
@@ -111,10 +93,6 @@ function driverIndexMatches(email, name) {
   return out.slice(0, 20);
 }
 
-/**
- * One cheap getcompanies call with one stored token. Mirrors index-crawler's
- * URL + auth header construction. Never returns the token.
- */
 async function probeToken(email, fetchImpl) {
   const entry = registry.get(email);
   if (!entry || !entry.token) return { status: 404, body: { ok: false, error: 'No token for that email.' } };
@@ -168,10 +146,8 @@ async function probeToken(email, fetchImpl) {
   };
 }
 
-// Tests may swap this to drive probeToken without network access.
 let fetchImpl;
 
-// Emit on the shared in-process bus.
 const emit = (req, event, data) => {
   try {
     bus.emit(event, data);
@@ -184,20 +160,10 @@ const writeAudit = (req, entry) => {
   } catch {}
 };
 
-// Real restore writer: replace config through the shared history-aware
-// writer (so a restore records a config-history snapshot, exactly like every
-// other config write), then restore each employee's marks bucket.
-// Returns { configRevision, marks: [...] }.
-//
-// Everything is validated BEFORE the first write: a backup is untrusted input
-// and backup.validate() only checks the envelope. Validating up front means a
-// malformed payload cannot leave config replaced but marks half-applied.
 const applyRestore = async (plan, req) => {
   const rawConfig = plan.config && typeof plan.config === 'object' ? plan.config : {};
   const candidate = {
     ...rawConfig,
-    // Normalize absent sections so older backups (which predate a section)
-    // still restore instead of failing the validator outright.
     employees: Array.isArray(rawConfig.employees) ? rawConfig.employees : [],
     managers: Array.isArray(rawConfig.managers) ? rawConfig.managers : [],
     templates:
@@ -210,8 +176,6 @@ const applyRestore = async (plan, req) => {
     throw new Error(`Backup config failed validation: ${configCheck.errors.join('; ')}`);
   }
 
-  // Validate every marks bucket we are about to write. Invalid buckets abort
-  // the whole restore rather than being silently skipped.
   const marksPlan = [];
   for (const [email, bucket] of Object.entries(plan.marks || {})) {
     if (!bucket || typeof bucket !== 'object') continue;
@@ -236,10 +200,6 @@ const applyRestore = async (plan, req) => {
       actorDetail: 'backup restore',
     });
 
-    // marks.restore() (=> putMarks) has no history parameter: it appends one
-    // 'admin' entry to whatever timeline already exists. To honour the
-    // captured history we re-inject it AFTER the restore, keeping the fresh
-    // restore entry as the newest item. Failure is reported, not swallowed.
     let historyRestored = false;
     if (Array.isArray(bucket.history) && bucket.history.length) {
       try {
@@ -283,18 +243,14 @@ const applyRestore = async (plan, req) => {
   return {
     configRevision: saved ? saved.revision : null,
     marks: marksApplied,
-    // Emails whose captured history could not be re-injected. Empty when
-    // every bucket's timeline was preserved.
     historyLimitations,
   };
 };
 
-// ---- metrics ------------------------------------------------------------
 router.get('/api/metrics', requireAdminOrDevice, (req, res) => {
   res.json(metrics.snapshot());
 });
 
-// ---- jobs ---------------------------------------------------------------
 router.get('/api/jobs', requireAdminOrDevice, (req, res) => {
   res.json({ ok: true, jobs: jobs.status() });
 });
@@ -309,8 +265,6 @@ router.post('/api/jobs/:name/run', requireAdminOrDevice, async (req, res) => {
     return res.status(409).json({ ok: false, error: 'Job is already running.' });
   }
   if (!result || !result.ok) {
-    // A failed run is an operation failure: 500 with the same text that used
-    // to live only at `result.error`, plus the full result for detail.
     return res.status(500).json({
       ok: false,
       error: (result && result.error) || 'Job failed.',
@@ -320,7 +274,6 @@ router.post('/api/jobs/:name/run', requireAdminOrDevice, async (req, res) => {
   res.json({ ok: true, result });
 });
 
-// ---- backups ------------------------------------------------------------
 router.post('/api/backup', requireAdminOrDevice, (req, res) => {
   const created = backup.create();
   if (!created.ok) return res.status(500).json(created);
@@ -390,8 +343,6 @@ router.post('/api/backups/:name/restore', requireAdminOrDevice, ...jsonBody('64k
   const result = await backup.restore(req.params.name, { confirm, apply });
   if (result.notFound) return res.status(404).json(result);
   if (!result.ok) {
-    // Invalid bundle or a failed write is a 400 by contract; a missing apply
-    // can no longer happen here because the route always supplies one.
     return res.status(400).json(result);
   }
   if (result.appliedOk) {
@@ -409,8 +360,6 @@ router.post('/api/backups/:name/restore', requireAdminOrDevice, ...jsonBody('64k
   res.json(result);
 });
 
-// Restore from a file the admin downloaded earlier (or any bundle they hold).
-// Same contract as /restore: no confirm = dry-run plan, confirm = apply.
 router.post('/api/backups/import', requireAdminOrDevice, ...jsonBody('5mb'), async (req, res) => {
   const body = req.body || {};
   const bundle = body.bundle;
@@ -469,7 +418,6 @@ router.post('/api/backups/import', requireAdminOrDevice, ...jsonBody('5mb'), asy
   });
 });
 
-// ---- search -------------------------------------------------------------
 router.get('/api/search', requireAdminOrDevice, (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   if (!q.trim()) {
@@ -485,7 +433,6 @@ router.get('/api/search', requireAdminOrDevice, (req, res) => {
   });
 });
 
-// ---- people overview ----------------------------------------------------
 router.get('/api/people/:email/overview', requireAdminOrDevice, (req, res) => {
   const email = String(req.params.email || '').toLowerCase();
   if (!registry.EMAIL_RE.test(email)) {
@@ -554,12 +501,10 @@ router.get('/api/people/:email/overview', requireAdminOrDevice, (req, res) => {
   });
 });
 
-// ---- storage ------------------------------------------------------------
 router.get('/api/storage', requireAdminOrDevice, (req, res) => {
   const rows = [];
   let totalBytes = 0;
 
-  // Top-level files plus one level of subdirectories (snapshots, backups).
   const walk = (dir, depth) => {
     for (const entry of safeReadDir(dir)) {
       const full = path.join(dir, entry.name);
@@ -575,7 +520,6 @@ router.get('/api/storage', requireAdminOrDevice, (req, res) => {
   };
   walk(DATA_DIR, 1);
 
-  // Make sure known-but-absent files are reported too.
   for (const known of ['config.json', 'location-marks.json', 'token-registry.json', 'drivers-index.json', 'index-status.json', 'audit.jsonl', 'trucks-guard-alerts.jsonl', 'config-history.jsonl']) {
     if (!rows.some((r) => r.file === known)) rows.push(fileStats(path.join(DATA_DIR, known)));
   }
@@ -590,7 +534,6 @@ router.get('/api/storage', requireAdminOrDevice, (req, res) => {
   res.json({ ok: true, files: rows, totalBytes, alertRotationNear, thresholds: { alertMaxBytes: ALERTS_MAX_BYTES, alertBytes } });
 });
 
-// ---- token probe --------------------------------------------------------
 router.post('/api/registry/test/:email', requireAdminOrDevice, ...jsonBody('64kb'), async (req, res) => {
   const email = String(req.params.email || '').toLowerCase();
   if (!registry.EMAIL_RE.test(email)) {
@@ -598,9 +541,6 @@ router.post('/api/registry/test/:email', requireAdminOrDevice, ...jsonBody('64kb
   }
   const body = req.body || {};
   const probe = await probeToken(email, fetchImpl);
-  // Explicit opt-in: never mark stale by default (preserves the read-only
-  // probe contract). With { markStale: true } an unauthorized probe marks the
-  // registry entry stale and emits registry.stale.
   let staleMarked = false;
   if (body.markStale === true && probe.body && probe.body.unauthorized === true) {
     const marked = registry.markStale(email);

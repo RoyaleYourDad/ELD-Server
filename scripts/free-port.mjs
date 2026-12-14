@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-/**
- * Frees the server port before `npm start` binds it.
- *
- * Why this exists: `npm start` used to fail with EADDRINUSE whenever a previous
- * instance was still alive (a forgotten terminal, a crashed run, or a stale
- * process after an edit). Restarting meant hunting the PID by hand. This runs
- * as a `prestart` hook, terminates whatever is holding the port, waits for the
- * socket to actually be released, and then lets `start` boot a fresh instance.
- *
- * Safety rules - it will NOT kill just anything on the port:
- *   - only processes whose command line looks like this server (node/server.js)
- *     are terminated
- *   - anything else is reported and left alone, because killing an unrelated
- *     service that happens to share a port is far worse than an EADDRINUSE
- *   - PID 0/PID 4 and the current process are never touched
- *
- * Usage: node scripts/free-port.mjs [port]
- * Exit codes: 0 = port is free (killed, was already free, or nothing to do)
- *             1 = port is still held by something we refused to kill
- */
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -42,14 +22,6 @@ function run(cmd, args) {
   });
 }
 
-/**
- * True when something is already listening on the port.
- *
- * Uses a bind attempt rather than a connect attempt. Connecting would make the
- * foreign server actually handle a request (and tear our socket down mid-read,
- * which is what produced an unhandled ECONNRESET here). Binding is passive: it
- * only asks the OS whether the address is available.
- */
 function portInUse(port) {
   return new Promise((resolve) => {
     const srv = net.createServer();
@@ -69,8 +41,6 @@ function portInUse(port) {
     });
     srv.once('listening', () => finish(false));
     try {
-      // Match the host the server binds by default (0.0.0.0). A wildcard
-      // listener conflicts with this bind, which is exactly what we want.
       srv.listen({ port, host: '0.0.0.0', exclusive: true });
     } catch {
       finish(false);
@@ -78,14 +48,11 @@ function portInUse(port) {
   });
 }
 
-/** PIDs listening on the port. Empty when the port is free. */
 async function listeningPids(port) {
   if (IS_WIN) {
     const { stdout } = await run('netstat', ['-ano']);
     const pids = new Set();
     for (const line of stdout.split(/\r?\n/)) {
-      // "  TCP    0.0.0.0:8787    0.0.0.0:0    LISTENING    12345"
-      // Also matches "[::]:8787" for IPv6-only listeners.
       const m = /^\s*TCP\s+(?:\[[^\]]*\]|[^\s]*):(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$/i.exec(line);
       if (!m) continue;
       if (Number(m[1]) !== port) continue;
@@ -95,7 +62,6 @@ async function listeningPids(port) {
     return [...pids];
   }
 
-  // lsof is present on macOS and most Linux images; ss is the fallback.
   const lsof = await run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t']);
   if (lsof.ok && lsof.stdout.trim()) {
     return [
@@ -113,7 +79,6 @@ async function listeningPids(port) {
   return [...pids];
 }
 
-/** Command line of a PID, used to confirm it is really our server. */
 async function commandLineOf(pid) {
   if (IS_WIN) {
     const { stdout } = await run('powershell', [
@@ -130,7 +95,6 @@ async function commandLineOf(pid) {
 
 const SERVER_ENTRY_RESOLVED = path.resolve(SERVER_ENTRY);
 
-/** Compare two paths as Windows would: case- and separator-insensitive. */
 function normalizePath(p) {
   return String(p)
     .replace(/^\\\\\?\\/, '')
@@ -147,12 +111,6 @@ function realPathOf(p) {
   }
 }
 
-/**
- * Splits a Windows command line into argv using the CommandLineToArgvW rules:
- * whitespace separates arguments outside quotes, `"` toggles quoting, `""`
- * inside a quoted run is a literal quote, and 2n backslashes before a quote
- * become n backslashes (an odd count also emits a literal quote).
- */
 function splitWindowsArgv(cmdline) {
   const args = [];
   let i = 0;
@@ -200,7 +158,6 @@ function splitWindowsArgv(cmdline) {
   return args;
 }
 
-/** POSIX argv split: whitespace separated, single/double quotes stripped. */
 function splitPosixArgv(cmdline) {
   const args = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -209,7 +166,6 @@ function splitPosixArgv(cmdline) {
   return args;
 }
 
-/** True when an argv[0] is a node binary (by basename or by our own execPath). */
 function isNodeExecutable(exe) {
   if (!exe) return false;
   const base = (IS_WIN ? path.win32.basename(exe) : path.basename(exe)).toLowerCase();
@@ -218,7 +174,6 @@ function isNodeExecutable(exe) {
   return normalizePath(exe) === normalizePath(self) || normalizePath(path.resolve(exe)) === normalizePath(self);
 }
 
-/** True when `arg` resolves to SERVER_ENTRY, absolute or relative to a base dir. */
 function resolvesToServerEntry(arg) {
   if (!arg) return false;
   const target = normalizePath(SERVER_ENTRY_RESOLVED);
@@ -229,8 +184,6 @@ function resolvesToServerEntry(arg) {
     candidates.push(arg);
   } else {
     candidates.push(path.resolve(process.cwd(), arg));
-    // `npm start` runs with the package dir as cwd; allow that layout even when
-    // this helper's own cwd differs from the previous process's cwd.
     candidates.push(path.resolve(path.dirname(SERVER_ENTRY_RESOLVED), arg));
   }
 
@@ -242,20 +195,11 @@ function resolvesToServerEntry(arg) {
   return false;
 }
 
-/**
- * Decides whether a PID is our server. Parses argv properly instead of
- * substring-matching the whole command line: the executable must be node
- * (or our own execPath) AND one of its arguments must resolve to SERVER_ENTRY.
- * This rejects editors that merely have the file open, and accepts relative
- * or quoted script paths from `npm start`.
- */
 function looksLikeThisServer(cmdline) {
   if (!cmdline) return false;
   const argv = IS_WIN ? splitWindowsArgv(cmdline) : splitPosixArgv(cmdline);
   if (argv.length < 2) return false;
   if (!isNodeExecutable(argv[0])) return false;
-  // Skip node switches; the script argument is the first non-flag argument,
-  // but scan all of them so `--` and flags with values cannot hide it.
   return argv.slice(1).some((arg) => !arg.startsWith('-') && resolvesToServerEntry(arg));
 }
 
@@ -264,7 +208,6 @@ async function killPid(pid) {
     const res = await run('taskkill', ['/PID', String(pid), '/T', '/F']);
     return res.ok;
   }
-  // SIGTERM first so the server can close its handles, then SIGKILL.
   let res = await run('kill', ['-TERM', String(pid)]);
   if (!res.ok) res = await run('kill', ['-KILL', String(pid)]);
   return res.ok;
@@ -279,7 +222,6 @@ async function main() {
 
   const pids = await listeningPids(PORT);
   if (!pids.length) {
-    // Something answers but netstat/lsof did not name it. Do not guess.
     console.log(`[free-port] :${PORT} is in use but the owner could not be identified`);
     return 1;
   }
@@ -307,14 +249,9 @@ async function main() {
     else console.log(`[free-port] could not stop PID ${pid}`);
   }
 
-  // Wait for the socket to genuinely close. taskkill returning does not mean
-  // the listening socket is gone yet; binding too early is the EADDRINUSE we
-  // are here to avoid.
   for (let i = 0; i < 40; i++) {
     if (!(await portInUse(PORT))) {
       if (killed) console.log(`[free-port] :${PORT} released - starting fresh`);
-      // The port is free: that is success, even if we refused (and did not
-      // kill) an unrelated holder that has since exited on its own.
       if (refused && !killed) {
         console.log(`[free-port] :${PORT} is free, but a different process had been holding it`);
       }
@@ -330,8 +267,6 @@ async function main() {
 main()
   .then((code) => process.exit(code))
   .catch((err) => {
-    // Never block startup on the helper itself; the server's own bind error is
-    // a clearer signal than a stack trace from a prestart hook.
     console.log(`[free-port] skipped: ${(err && err.message) || err}`);
     process.exit(0);
   });

@@ -1,17 +1,3 @@
-/**
- * HISTORY page — which PC, at what time, as which user, on which application,
- * did what.
- *
- * A PC is never bound to an employee: the actor is whoever is signed in to the
- * portal on that machine. This page groups the recorded activity the way it
- * actually happened:
- *
- *   PC → signed-in session (one portal account, one continuous period)
- *        → the things that account did, each with its timestamp.
- *
- * Vanilla ES module. All network I/O goes through the api client; this module
- * never calls `fetch` itself.
- */
 import {
   el,
   badge,
@@ -32,7 +18,6 @@ const KIND_TEXT = {
   alert: 'Trucks Guard alert',
 };
 
-/* --------------------------------------------------------------- formatting */
 
 function fmtTime(iso) {
   const ms = Date.parse(iso);
@@ -74,7 +59,6 @@ function rel(iso) {
   return `${Math.round(h / 24)} d ago`;
 }
 
-/** "Dec 14 · 12:30 PM – 2:05 PM" across midnight-safe bounds. */
 function fmtRange(startIso, endIso) {
   const s = new Date(startIso);
   const e = new Date(endIso);
@@ -85,7 +69,6 @@ function fmtRange(startIso, endIso) {
     : `${fmtTime(startIso)} → ${fmtTime(endIso)}`;
 }
 
-/* -------------------------------------------------------------------- entry */
 
 function entryText(entry) {
   const who = entry.name || entry.email || 'unknown account';
@@ -117,7 +100,6 @@ function sessionCountsLine(counts) {
   return parts.join(' · ');
 }
 
-/* --------------------------------------------------------------------- page */
 
 export default {
   mount() {
@@ -126,7 +108,6 @@ export default {
 
     const page = el('section', { class: 'ui-page', dataset: { page: 'history' } });
 
-    // ---- toolbar
     const pcSelect = select({
       options: [{ value: '', label: 'All PCs' }],
       ariaLabel: 'Filter by PC',
@@ -167,9 +148,8 @@ export default {
       ),
     ), toolbar, statusLine, content);
 
-    // ---- state
     let devices = [];
-    let sessionsCache = new Map(); // deviceId -> sessions (unfiltered)
+    let sessionsCache = new Map();
     let loading = false;
 
     function deviceLabel(row) {
@@ -314,7 +294,6 @@ export default {
         const overview = await api.history.overview();
         devices = overview && Array.isArray(overview.devices) ? overview.devices : [];
 
-        // Keep the PC selector in sync without losing the current choice.
         const previous = pcSelect.value;
         const options = [{ value: '', label: `All PCs (${devices.length})` }];
         for (const row of devices) {
@@ -327,8 +306,6 @@ export default {
         }
         pcSelect.value = options.some((o) => o.value === previous) ? previous : '';
 
-        // Load sessions for what is visible. "All PCs" caps per-PC depth so a
-        // fleet with months of history still renders.
         const targets = pcSelect.value ? [pcSelect.value] : devices.map((d) => d.deviceId).slice(0, 50);
         await Promise.allSettled(targets.map((id) => loadSessionsFor(id, { silent: true })));
 
@@ -347,10 +324,8 @@ export default {
       }
     }
 
-    // ---- events
     pcSelect.addEventListener('change', () => { sessionsCache.clear(); void refresh({ silent: true }); });
     portalSelect.addEventListener('change', () => {
-      // The portal filter is applied server-side per PC; refetch what is shown.
       sessionsCache.clear();
       void refresh({ silent: true });
     });

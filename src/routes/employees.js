@@ -1,30 +1,5 @@
 'use strict';
 
-// The whole employee surface, one router.
-//
-//   GET    /api/employees                    OPEN (extension pull)
-//   PUT    /api/employees                    admin  - wholesale replace
-//   POST   /api/employees                    admin  - add one
-//   POST   /api/employees/bulk-link          admin  - link many emails, one rev
-//   PUT    /api/employees/merge              admin  - merge-by-operatorId upsert
-//   POST   /api/employees/dry-run            admin  - preview replace or merge
-//   POST   /api/import/dry-run               admin  - validate an import
-//   PUT    /api/employees/by-id/:operatorId  admin
-//   DELETE /api/employees/by-id/:operatorId  admin
-//   PUT    /api/employees/:email             admin  - legacy, by email
-//   DELETE /api/employees/:email             admin  - legacy, by email
-//
-// ROUTE ORDER IS LOAD-BEARING. Express matches in registration order, so every
-// literal path (bulk-link, merge, dry-run, by-id/...) MUST come before the
-// `/api/employees/:email` pair, or `:email` swallows it and 400s on a bogus
-// email. That shadowing bug is exactly why server.js and employees-extra.js
-// had to be mounted in a specific sequence before the merge.
-//
-// JSON caveat: `undefined` disappears when a body is serialised, so omit a
-// field to preserve it; an explicit `null` clears it. Clients that always
-// serialise full rows with nulls can instead send { clear: ['email'] }: the
-// field list is the unambiguous "clear this" signal (null still clears, for
-// backwards compatibility with hand-written payloads).
 
 const express = require('express');
 const store = require('../core/store');
@@ -49,14 +24,7 @@ function localCounts(c) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// import validation shared by POST /api/import/dry-run
-// ---------------------------------------------------------------------------
 
-/**
- * Validate an import body exactly like POST /api/import does, but collect
- * every error instead of stopping at the first one, and never write.
- */
 function planImport(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { ok: false, errors: ['Body must be a JSON object.'], counts: null, diff: null, next: null };
@@ -149,14 +117,7 @@ function planImport(body) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// merge
-// ---------------------------------------------------------------------------
 
-/**
- * Merge patches into the current employee list keyed by operatorId.
- * Omitted fields are preserved; null (or a `clear` entry) clears.
- */
 function mergeEmployees(current, patches) {
   const errors = [];
   const list = current.slice();
@@ -223,24 +184,19 @@ function mergeEmployees(current, patches) {
   return { employees: list, errors };
 }
 
-// ---------------------------------------------------------------------------
 
 const router = express.Router();
 
-// ---- read ----------------------------------------------------------------
 router.get('/api/employees', requireDevice, (req, res) => {
   res.json({ ok: true, employees: state().employees });
 });
 
-// ---- replace / add (literal paths first) ---------------------------------
 router.put('/api/employees', requireServerAdminApi, ...jsonBody('5mb'), (req, res) => {
   const body = req.body;
   if (!Array.isArray(body)) {
     return res.status(400).json({ ok: false, error: 'Body must be an array of employees.' });
   }
 
-  // email/internalId are optional (null = unlinked); uniqueness applies only
-  // among the rows that actually carry a value.
   const seenEmail = new Set();
   const seenZmsEmail = new Set();
   const seenOpId = new Set();
@@ -298,7 +254,6 @@ router.post('/api/employees', requireServerAdminApi, ...jsonBody('5mb'), (req, r
   audit(req, { action: 'employees.create', target: r.value.operatorId, summary: { added: 1 }, revision: saved.revision });
 });
 
-// ---- bulk link ----------------------------------------------------------
 router.post('/api/employees/bulk-link', requireServerAdminApi, ...jsonBody('5mb'), (req, res) => {
   const body = req.body;
   if (!Array.isArray(body)) {
@@ -344,7 +299,6 @@ router.post('/api/employees/bulk-link', requireServerAdminApi, ...jsonBody('5mb'
     }
     batchOps.add(operatorId);
 
-    // Validate only the email; full rows are not required.
     const v = validateEmployee({
       operatorId,
       name: c.employees[byOp.get(operatorId)].name,
@@ -368,7 +322,6 @@ router.post('/api/employees/bulk-link', requireServerAdminApi, ...jsonBody('5mb'
 
   if (errors.length) return res.status(400).json({ ok: false, error: errors[0], errors });
 
-  // Uniqueness against existing rows (excluding the rows being updated).
   const touchedIdx = new Set(planned.map((p) => p.idx));
   const otherEmails = new Set();
   c.employees.forEach((e, i) => {
@@ -397,7 +350,6 @@ router.post('/api/employees/bulk-link', requireServerAdminApi, ...jsonBody('5mb'
   });
 });
 
-// ---- merge --------------------------------------------------------------
 router.put('/api/employees/merge', requireServerAdminApi, ...jsonBody('5mb'), (req, res) => {
   const body = req.body;
   if (!Array.isArray(body)) {
@@ -445,7 +397,6 @@ router.put('/api/employees/merge', requireServerAdminApi, ...jsonBody('5mb'), (r
   });
 });
 
-// ---- dry-run (replace OR merge) ----------------------------------------
 router.post('/api/employees/dry-run', requireServerAdminApi, ...jsonBody('5mb'), (req, res) => {
   const body = req.body || {};
   const mode = body.mode === 'merge' ? 'merge' : 'replace';
@@ -477,9 +428,6 @@ router.post('/api/employees/dry-run', requireServerAdminApi, ...jsonBody('5mb'),
   }
   const out = [];
   const errors = [];
-  // Cross-row uniqueness: a per-row validateEmployee() cannot see the other
-  // rows, so duplicates (operatorId, and the two optional link emails) must be
-  // rejected here or a dry-run would promise a replace the real PUT refuses.
   const seenOp = new Set();
   const seenEmail = new Set();
   const seenZmsEmail = new Set();
@@ -528,7 +476,6 @@ router.post('/api/employees/dry-run', requireServerAdminApi, ...jsonBody('5mb'),
   );
 });
 
-// ---- import dry-run -----------------------------------------------------
 router.post('/api/import/dry-run', requireServerAdminApi, ...jsonBody('5mb'), (req, res) => {
   const plan = planImport(req.body);
   const payload = {
@@ -546,7 +493,6 @@ router.post('/api/import/dry-run', requireServerAdminApi, ...jsonBody('5mb'), (r
   );
 });
 
-// ---- by operatorId (single segment + literal prefix) ---------------------
 router.put('/api/employees/by-id/:operatorId', requireServerAdminApi, ...jsonBody('5mb'), (req, res) => {
   const operatorId = String(req.params.operatorId || '').trim();
   if (!operatorId) return res.status(400).json({ ok: false, error: 'operatorId is required.' });
@@ -590,13 +536,8 @@ router.delete('/api/employees/by-id/:operatorId', requireServerAdminApi, (req, r
   audit(req, { action: 'employees.delete', target: operatorId, summary: { removed: 1 }, revision: saved.revision });
 });
 
-// ---- legacy, by email (registered last: see ROUTE ORDER note) -----------
 router.put('/api/employees/:email', requireServerAdminApi, ...jsonBody('5mb'), (req, res) => {
   const email = String(req.params.email || '').toLowerCase();
-  // The path email IDENTIFIES the row. A body email that differs would pass
-  // validation against the new address while the update targets the old row,
-  // silently renaming it to an unrelated address. Reject a mismatch; renaming
-  // is done through /api/employees/merge or /by-id.
   const bodyEmail =
     req.body && typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : null;
   if (bodyEmail && bodyEmail !== email) {

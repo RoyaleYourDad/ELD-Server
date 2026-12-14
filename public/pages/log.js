@@ -1,10 +1,3 @@
-/* ==========================================================================
-   Log page — Admin (audit) and Guard (Trucks Guard alerts) segments.
-
-   Vanilla ES module. No framework, no build, no dependencies.
-   Data comes from the frozen API client; view state persists through
-   store.saveTableState('log', ...). SSE refreshes the current page only.
-   ========================================================================== */
 
 import {
   el,
@@ -35,8 +28,6 @@ const RANGE_OPTIONS = [
   { value: '30d', label: 'Last 30 days' },
 ];
 
-/* No `audit` SSE event exists; these are the write-ish events that change the
-   audit log, so an Admin view refetches on them. Guard uses `guard.alert`. */
 const AUDIT_EVENTS = new Set([
   'config.changed',
   'admin.login',
@@ -47,7 +38,6 @@ const AUDIT_EVENTS = new Set([
   'crawl.done',
 ]);
 
-/* ------------------------------------------------------------------ time */
 
 function toMs(value) {
   if (value == null || value === '') return null;
@@ -98,13 +88,9 @@ function detail(label, value) {
   );
 }
 
-/* ------------------------------------------------------------------- CSV */
 
 function csvCell(value) {
   const text = value == null ? '' : String(value);
-  // Spreadsheet formula injection: a cell beginning with = + - @ (or a tab/CR)
-  // is executed by Excel/Sheets. GuardAlert fields are attacker-controllable
-  // through the unauthenticated alert endpoint, so prefix those with a quote.
   const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
   if (/[",\r\n]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
   return safe;
@@ -118,13 +104,11 @@ function todayStamp() {
   return new Date().toISOString().slice(0, 10);
 }
 
-/* ------------------------------------------------------------------ page */
 
 export default {
   mount({ segment, navigate }) {
     const destroyed = { value: false };
 
-    /* ---------------------------------------------------------- view state */
     let saved = null;
     try {
       saved = store.loadTableState(PAGE);
@@ -146,7 +130,6 @@ export default {
       try {
         history.replaceState(null, '', '#/log/guard');
       } catch {
-        /* history may be unavailable; the page still renders Guard */
       }
     }
 
@@ -171,7 +154,6 @@ export default {
       seq: 0,
     };
 
-    /* ------------------------------------------------------------ elements */
     const page = el('div', { class: 'ui-page', dataset: { page: 'log' } });
 
     const segmentBar = el('div', {
@@ -228,7 +210,6 @@ export default {
     let table = null;
     let liveTimer = null;
 
-    /* ------------------------------------------------------------ helpers */
 
     function getRowKey(row) {
       if (state.segment === 'guard') return row && row.id != null ? String(row.id) : '';
@@ -248,7 +229,6 @@ export default {
           sort: null,
         });
       } catch {
-        /* storage may be unavailable; the page still works */
       }
     }
 
@@ -392,7 +372,6 @@ export default {
       updateAckAll();
     }
 
-    /* -------------------------------------------------------------- loads */
 
     async function loadCurrent() {
       const seq = ++state.seq;
@@ -439,7 +418,6 @@ export default {
         state.stats = stats || null;
         renderMeta();
       } catch {
-        /* the stats line simply stays empty; the table owns the error */
       }
     }
 
@@ -451,7 +429,6 @@ export default {
       loadCurrent();
     }
 
-    /* ---------------------------------------------------------------- ack */
 
     async function ackOne(row, { collect = false } = {}) {
       const id = row && row.id != null ? String(row.id) : '';
@@ -519,7 +496,6 @@ export default {
       loadStats();
     }
 
-    /* ------------------------------------------------------------- export */
 
     function exportCsv() {
       const rows = visibleRows();
@@ -561,7 +537,6 @@ export default {
       toast(`Exported ${rows.length} row${rows.length === 1 ? '' : 's'}.`, { kind: 'success' });
     }
 
-    /* ---------------------------------------------------------- table spec */
 
     function adminColumns() {
       return [
@@ -684,7 +659,6 @@ export default {
       );
     }
 
-    /* ---------------------------------------------------------- structure */
 
     function buildFilterBar() {
       const filters = [{
@@ -779,7 +753,6 @@ export default {
       if (state.segment === 'guard') loadStats();
     }
 
-    /* --------------------------------------------------------------- live */
 
     function scheduleRefresh() {
       if (liveTimer) clearTimeout(liveTimer);
@@ -799,7 +772,6 @@ export default {
       if (state.segment === 'admin' && AUDIT_EVENTS.has(type)) scheduleRefresh();
     }
 
-    /* ------------------------------------------------------------- teardown */
 
     function unmount() {
       destroyed.value = true;

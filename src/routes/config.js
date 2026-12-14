@@ -1,21 +1,5 @@
 'use strict';
 
-// Config lifecycle and the extension's pull surface.
-//
-//   GET  /api/config               OPEN - extension pulls hourly (ETag)
-//   GET  /api/export               OPEN - full config snapshot
-//   POST /api/import               admin
-//   POST /api/reset                admin
-//   GET  /api/config/history       admin
-//   GET  /api/config/snapshot/:rev admin
-//   POST /api/config/restore/:rev  admin
-//
-// The history/snapshot/restore trio used to live in routes/config-extra.js; it
-// is the same resource, so it lives here.
-//
-// Restore goes through store.save() - the same path every other write uses - so
-// the revision bumps exactly like a normal write, and the shared writer records
-// the history snapshot, the audit entry and the config.changed event.
 
 const express = require('express');
 const store = require('../core/store');
@@ -26,7 +10,6 @@ const { writeHelpers, auditActor, audit, requireServerAdminApi, touch, countsOf,
 
 const state = () => store.get();
 
-/** Validate a full config object. Returns { ok, value?, errors }. */
 function validateConfig(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return { ok: false, errors: ['Snapshot must be a config object.'] };
@@ -114,7 +97,6 @@ function parseRevision(raw) {
 
 const router = express.Router();
 
-// ---------------------------------------------------------------- pull surface
 
 router.get('/api/config', requireDevice, (req, res) => {
   const c = state();
@@ -138,9 +120,6 @@ router.get('/api/config', requireDevice, (req, res) => {
   });
 });
 
-// Full directory export: admin-only. It carries every employee's name, email,
-// operator/internal ID and the template bundle; no extension/console consumer
-// needs it without a session.
 router.get('/api/export', requireServerAdminApi, (req, res) => {
   const c = state();
   res.json({
@@ -154,7 +133,6 @@ router.get('/api/export', requireServerAdminApi, (req, res) => {
   });
 });
 
-// ---------------------------------------------------------------- import / reset
 
 router.post('/api/import', requireAdminOrDevice, ...jsonBody('5mb'), (req, res) => {
   const body = req.body;
@@ -162,9 +140,6 @@ router.post('/api/import', requireAdminOrDevice, ...jsonBody('5mb'), (req, res) 
     return res.status(400).json({ ok: false, error: 'Body must be a JSON object.' });
   }
 
-  // Two accepted shapes:
-  //   extension export: { app, exportedAt, settings: { templates: [...], ... } }
-  //   server format:    { employees: [...], managers: [...], templates: {...} }
   const isExtensionExport = body.settings && typeof body.settings === 'object';
   const settings = isExtensionExport ? body.settings : body;
   const bundle = isExtensionExport ? settings : body.templates;
@@ -222,7 +197,6 @@ router.post('/api/reset', requireAdminOrDevice, (req, res) => {
   audit(req, { action: 'config.reset', target: 'config', summary: { reset: true }, revision: fresh.revision });
 });
 
-// ---------------------------------------------------------------- history
 
 router.get('/api/config/history', requireServerAdminApi, (req, res) => {
   const limit = Math.max(1, Math.min(500, Math.floor(Number(req.query.limit) || 50)));
@@ -260,8 +234,6 @@ router.post('/api/config/restore/:revision', requireServerAdminApi, (req, res) =
     });
   }
 
-  // Normal store save path: bumps the revision exactly like any write. The
-  // actor comes from the SESSION, never the body.
   const saved = writeHelpers.writeConfig(
     req,
     { action: 'restore', target: `revision:${revision}`, section: 'config', summary: { restoredFrom: revision } },

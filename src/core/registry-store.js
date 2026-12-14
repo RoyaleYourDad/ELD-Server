@@ -1,31 +1,9 @@
 'use strict';
 
-// Token registry for the server-exclusive driver-index crawler.
-//
-// Extensions hand off their Rtelogs bearer tokens (POST /api/registry/handoff,
-// open route). The server stores one bucket per email and uses the tokens to
-// crawl companies + drivers. Passwords are never sent, stored or logged here -
-// only the bearer token the page already holds.
-//
-// File: data/token-registry.json
-//   {
-//     tokens: {
-//       [email]: { token, updatedAt (ISO), host, staleAt (ISO | null) }
-//     },
-//     preferredEmail: string | null
-//   }
-//
-// Same email from multiple PCs lands in ONE bucket; the newest updatedAt wins.
-// A 401/403 from Rtelogs marks the bucket stale (staleAt); stale buckets are
-// skipped by token selection until a fresh token overwrites them.
-//
-// Every write goes to a temp file first, then renames over the real file -
-// the same crash-safety rule store.js uses for config.json.
 
 const fs = require('fs');
 const path = require('path');
 
-// Tests point this at a temp dir; production uses ./data next to this file.
 const { DATA_DIR } = require('./paths');
 const REGISTRY_FILE = path.join(DATA_DIR, 'token-registry.json');
 
@@ -96,7 +74,6 @@ function save(registry) {
   return registry;
 }
 
-// Tests only: drop the in-memory cache so the file is re-read from disk.
 function reload() {
   cache = null;
   return load();
@@ -110,11 +87,6 @@ function staleAtOf(entry) {
   return Date.parse((entry && entry.staleAt) || '') || 0;
 }
 
-/**
- * Insert or refresh a bucket. Newest updatedAt wins; a NEW token value clears
- * a stale mark (the fresh token may work again), the SAME token keeps it.
- * Enforces MAX_BUCKETS by dropping stale buckets first, then the oldest ones.
- */
 function upsert({ email, token, host }) {
   const r = load();
   const key = String(email).toLowerCase();
@@ -130,9 +102,6 @@ function upsert({ email, token, host }) {
 
   const emails = Object.keys(r.tokens);
   if (emails.length > MAX_BUCKETS) {
-    // The just-written bucket is never the victim; stale buckets go first,
-    // then the oldest. The admin's preferred account is evicted only as a last
-    // resort, so a burst of fresh verified handoffs cannot silently drop it.
     const victims = emails.filter((k) => k !== key);
     victims.sort((a, b) => {
       const aStale = isStale(r.tokens[a]) ? 0 : 1;
@@ -164,9 +133,6 @@ function markStale(email) {
   const key = String(email).toLowerCase();
   const entry = r.tokens[key];
   if (!entry) return null;
-  // Only a real transition (fresh -> stale) returns the entry. An entry that is
-  // ALREADY stale returns null, so callers emit `registry.stale` exactly once
-  // per token instead of on every unauthorized probe.
   if (entry.staleAt) return null;
   entry.staleAt = new Date().toISOString();
   save(r);
@@ -177,11 +143,6 @@ function isStale(entry) {
   return !!(entry && entry.staleAt);
 }
 
-/**
- * Token selection for the crawler: the preferred email's token when it exists
- * and is not stale, otherwise the freshest non-stale token. Null when the
- * registry has nothing usable (the caller reports state 'no-token').
- */
 function pickToken() {
   const r = load();
   const emails = Object.keys(r.tokens);
@@ -196,7 +157,6 @@ function pickToken() {
   return { email, token: r.tokens[email].token };
 }
 
-/** Admin list rows, freshest first. Tokens are ALWAYS masked here. */
 function list() {
   const r = load();
   return Object.entries(r.tokens)
@@ -218,7 +178,6 @@ function get(email) {
   return r.tokens[String(email).toLowerCase()] || null;
 }
 
-/** Set the preferred email (null = auto). Unknown email -> { ok: false }. */
 function prefer(email) {
   const r = load();
   if (email === null || email === undefined || email === '') {
@@ -251,7 +210,6 @@ function hasAnyToken() {
   return Object.keys(load().tokens).length > 0;
 }
 
-/** Display form only: first 6 + ellipsis + last 4. Never log the full token. */
 function maskToken(t) {
   const s = String(t == null ? '' : t);
   if (s.length <= 10) return `${s.slice(0, Math.min(6, s.length))}\u2026`;

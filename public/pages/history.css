@@ -1,7 +1,3 @@
-/* ==========================================================================
-   History — per-PC, per-session, per-application activity timeline
-   ========================================================================== */
-
 .hist-head {
   margin-bottom: var(--sp-4);
 }
@@ -65,8 +61,6 @@
   gap: var(--sp-4);
 }
 
-/* --------------------------------------------------------------- PC group */
-
 .hist-group {
   display: flex;
   flex-direction: column;
@@ -118,8 +112,6 @@
   border: var(--bw) dashed var(--c-border);
   border-radius: var(--r-control);
 }
-
-/* --------------------------------------------------------------- sessions */
 
 .hist-sessions {
   display: flex;
@@ -220,8 +212,6 @@
   color: var(--c-text-3);
   font-style: italic;
 }
-
-/* ------------------------------------------------------------- responsive */
 
 @media (max-width: 599px) {
   .hist-toolbar {

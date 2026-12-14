@@ -1,15 +1,5 @@
 'use strict';
 
-// Unified backup: one JSON file with config + marks + index meta + counters.
-//
-// REGISTRY TOKENS ARE NEVER BACKED UP (they are credentials). Files record
-// `tokensExcluded: true` so a reader knows the absence is intentional.
-//
-// Files: data/backups/backup-<ISO>.json   (newest 10 kept)
-//
-// restore() validates the shape and returns a PLAN by default. It only applies
-// when called with { confirm: true }, and even then it delegates the actual
-// writes to a callback supplied by the caller (this module never edits stores).
 
 const fs = require('fs');
 const path = require('path');
@@ -70,8 +60,6 @@ function perEmailMarks() {
       marks: bucket.marks || {},
       revision: Number.isFinite(bucket.revision) ? bucket.revision : 0,
       updatedAt: bucket.updatedAt || null,
-      // Per-bucket audit timeline. Captured so a restore does not silently
-      // wipe every employee's activity history.
       history: Array.isArray(bucket.history) ? bucket.history : [],
     };
   }
@@ -90,7 +78,6 @@ function isoNameStamp(date = new Date()) {
   return date.toISOString().replace(/[:.]/g, '-');
 }
 
-/** Create a backup file. Returns { ok, name, bytes, at } or { ok:false }. */
 function create() {
   try {
     ensureDir();
@@ -166,12 +153,10 @@ function prune() {
   }
 }
 
-/** List backups, newest first. */
 function list() {
   return backupFiles();
 }
 
-/** Reject for sure-unsafe names before touching the filesystem. */
 function safeName(name) {
   if (typeof name !== 'string') return null;
   if (!/^backup-[A-Za-z0-9_.-]+\.json$/.test(name)) return null;
@@ -192,18 +177,11 @@ function readBackup(name) {
   }
 }
 
-/**
- * Validate the shape of a backup payload. Never throws.
- * Returns { ok, errors, summary }.
- */
 function validate(backup) {
   const errors = [];
   if (!backup || typeof backup !== 'object' || Array.isArray(backup)) {
     return { ok: false, errors: ['Backup must be a JSON object.'] };
   }
-  // Integrity: every backup this server writes carries a checksum. Require it
-  // and verify it, so stripping the field (to bypass detection) fails rather
-  // than silently restoring tampered contents.
   if (typeof backup.checksum !== 'string' || !backup.checksum) {
     errors.push('Backup is missing its integrity checksum.');
   } else {
@@ -249,11 +227,6 @@ function validate(backup) {
   return { ok: errors.length === 0, errors, summary };
 }
 
-/**
- * Persist an untrusted bundle (e.g. one the admin downloaded earlier) into
- * BACKUP_DIR so it can be restored and listed like a server-created backup.
- * Validation is the caller's job; this only names and writes the file.
- */
 function importBundle(bundle) {
   try {
     ensureDir();
@@ -277,19 +250,6 @@ function importBundle(bundle) {
   }
 }
 
-/**
- * Restore a backup.
- *
- *   restore(name, { confirm, apply })
- *
- * Default (confirm falsy): returns the validation + plan, writes nothing.
- * With { confirm: true } and an `apply` callback, calls
- *   await apply({ config, marks })          // caller performs the real writes
- * and reports what was applied.
- *
- * Never applies automatically: without `apply` it returns an error stating that
- * an integration callback is required.
- */
 async function restore(name, { confirm = false, apply = null } = {}) {
   const read = readBackup(name);
   if (!read.ok) {
@@ -332,9 +292,6 @@ async function restore(name, { confirm = false, apply = null } = {}) {
       marks: read.backup.marks || {},
       backup: read.backup,
     });
-    // `applied` stays the callback's own result (the existing module contract:
-    // callers/tests read `applied.wrote`). `appliedOk` is the additive boolean
-    // the route can rely on without inspecting the callback's return shape.
     return {
       ok: true,
       applied: applied === undefined ? null : applied,

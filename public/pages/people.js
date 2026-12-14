@@ -1,10 +1,3 @@
-/**
- * People — Directory / Managers / Marks, plus the shared person drawer.
- *
- * Spec: docs/IA.md §2.1 (binding), docs/DESIGN.md, docs/CONTRACT.md.
- * Data comes from the store only; mutations go through store actions and every
- * write is followed by a health load so the status-strip revision is current.
- */
 import {
   el,
   createTable,
@@ -36,7 +29,6 @@ const ALARMS_LIMIT = 1000;
 const ORPHAN_TTL = 30000;
 const EM_DASH = '\u2014';
 const ALARMS_VIEW = `marksAlarms:${JSON.stringify({ limit: ALARMS_LIMIT })}`;
-/* Mirrors the contract's employee email rule (server/validate.js). */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const EMAIL_MAX = 254;
 
@@ -68,7 +60,6 @@ const PAGE_CSS = `
 .people-mono-strong{font-family:var(--font-mono);font-size:var(--fs-2);color:var(--c-text-1)}
 `;
 
-/* ------------------------------------------------------------------ format */
 
 function toMs(value) {
   if (value == null || value === '') return null;
@@ -118,8 +109,6 @@ function timeCell(value) {
   return el('span', { class: 'ui-mono-value', text: rel, title: absolute(value) });
 }
 
-/* Clipboard write that also works in non-secure contexts (LAN http://),
-   where navigator.clipboard is unavailable. Resolves true on success. */
 async function writeClipboard(value) {
   const text = value == null ? '' : String(value);
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -127,7 +116,6 @@ async function writeClipboard(value) {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      /* fall through to the legacy path */
     }
   }
   let area = null;
@@ -190,8 +178,6 @@ function parseRowIndex(message) {
   return m ? Number(m[1]) : -1;
 }
 
-/* Contract rule: trim, lowercase, max 254, then EMAIL_RE. Returns
-   { ok: true, email } or { ok: false, error }. Empty is not allowed here. */
 function normalizeEmail(raw) {
   const email = String(raw == null ? '' : raw).trim().toLowerCase();
   if (!email) return { ok: false, error: 'Enter an email address.' };
@@ -244,7 +230,6 @@ function jsonPre(value) {
   return el('pre', { class: 'people-pre', text: JSON.stringify(value, null, 2) });
 }
 
-/* -------------------------------------------------------------------- page */
 
 export default {
   mount({ segment }) {
@@ -297,10 +282,9 @@ export default {
     }
 
     async function refreshRevision() {
-      try { await store.load('health'); } catch { /* strip keeps its last value */ }
+      try { await store.load('health'); } catch {   }
     }
 
-    /* -------------------------------------------------- orphan derivation */
 
     async function orphanSetFor(bucketRows) {
       const now = Date.now();
@@ -337,7 +321,6 @@ export default {
       return orphanBusy;
     }
 
-    /* --------------------------------------------------------- segment bar */
 
     function segBar() {
       const bar = el('div', { class: 'people-segs', attrs: { role: 'tablist', 'aria-label': 'People segments' } });
@@ -353,7 +336,7 @@ export default {
               if (active === seg.id) return;
               active = seg.id;
               saveState();
-              try { history.replaceState(null, '', `#/people/${seg.id}`); } catch { /* ignore */ }
+              try { history.replaceState(null, '', `#/people/${seg.id}`); } catch {   }
               render();
             },
           },
@@ -362,7 +345,6 @@ export default {
       return bar;
     }
 
-    /* ------------------------------------------------------------ helpers */
 
     function joinLine(onOrphans) {
       const view = joinView();
@@ -390,19 +372,10 @@ export default {
       return new Set((view.rows || []).map((r) => r.email));
     }
 
-    /**
-     * Marks status keyed by EMPLOYEE email, with the two products folded
-     * together. Status rows are per BUCKET ("<email>" or "zms:<email>"), so a
-     * person with both products appears twice in the raw list - the Directory
-     * only wants one number per person.
-     */
     function marksMap() {
       const map = new Map();
       for (const row of store.state.marks.rows || []) {
         if (!row) continue;
-        // Group by the EMPLOYEE, not the bucket key: the Rtelogs and ZMS logins
-        // of one person are usually different addresses, so an email key would
-        // count them as two people. operatorId is the stable join.
         const ids = [];
         if (row.operatorId != null && String(row.operatorId).trim()) {
           ids.push('op:' + String(row.operatorId).trim());
@@ -427,7 +400,6 @@ export default {
       return values.some((v) => v != null && String(v).toLowerCase().includes(q));
     }
 
-    /* --------------------------------------------------------- Directory */
 
     function renderDirectory() {
       const cache = mem.directory;
@@ -446,7 +418,6 @@ export default {
           .filter((emp) => !filters.alarmsOnly || (emp.email && alarms && alarms.has(emp.email)))
           .filter((emp) => !filters.orphansOnly || (emp.email && orphanCache.get(emp.email) && orphanCache.get(emp.email).orphan))
           .map((emp) => {
-            // Marks can arrive under the Rtelogs email or the ZMS one.
             const opKey = emp.operatorId != null && String(emp.operatorId).trim()
               ? 'op:' + String(emp.operatorId).trim()
               : null;
@@ -527,10 +498,6 @@ export default {
         { key: '__actions', label: '\u22ef', width: 152, align: 'right', kind: 'actions' },
       ];
 
-      /* Open renders as a direct row button, whose title comes from
-         `disabledReason(row)` when it is a function. Copy email lives in the
-         ⋯ menu, which reads `disabledReason` as a plain string. Matching each
-         surface avoids a stale tooltip on enabled buttons. */
       const rowActions = [
         {
           label: 'Open',
@@ -674,10 +641,6 @@ export default {
 
       apply();
       function signature() {
-        /* Reference identity, not counts: a rename with the same row count
-           must still repaint. `apply()` then defers to the table's own
-           keyed/cell signature gate, which emits zero mutations when data is
-           byte-identical. */
         const s = store.state;
         const st = dirBar ? dirBar.getState() : { search: cache.search, filters: cache.filters };
         return [
@@ -685,8 +648,6 @@ export default {
           s.ui.loaded.employees ? 1 : 0,
           s.ui.errors.employees ? 'e' : '', s.ui.errors.marks ? 'k' : '',
           orphanError ? 'o' : '',
-          /* filters/search are tiny — a value string is cheap and stable
-             (getState() returns a fresh copy each call). */
           `${st.search || ''}\u0001${JSON.stringify(st.filters || {})}`,
         ];
       }
@@ -695,10 +656,9 @@ export default {
     }
 
     async function retryEmployees() {
-      try { await Promise.all([store.load('employees'), store.load('marks')]); } catch { /* shown inline */ }
+      try { await Promise.all([store.load('employees'), store.load('marks')]); } catch {   }
     }
 
-    /* ---------------------------------------------------------- Managers */
 
     function renderManagers() {
       const cache = mem.managers;
@@ -795,10 +755,9 @@ export default {
     }
 
     async function retryManagers() {
-      try { await store.load('managers'); } catch { /* shown inline */ }
+      try { await store.load('managers'); } catch {   }
     }
 
-    /* ------------------------------------------------------------- Marks */
 
     function renderMarks() {
       const cache = mem.marks;
@@ -815,8 +774,6 @@ export default {
           .filter((row) => !filters.orphansOnly || (orphanCache.get(row.email) && orphanCache.get(row.email).orphan))
           .map((row) => ({
             ...row,
-            // One row per BUCKET. Rtelogs and ZMS are separate mark sets for the
-            // same person, so both the product and the employee are shown.
             source: row.source === 'zms' ? 'zms' : 'rtelogs',
             sourceLabel: row.source === 'zms' ? 'ZMS' : 'Rtelogs',
             employeeLabel: row.name || row.employeeEmail || row.email,
@@ -835,8 +792,6 @@ export default {
               text: row.name || row.employeeEmail || row.email,
               title: `${addr}${row.source === 'zms' ? ' (ZMS marks)' : ''}`,
               on: {
-                // Open the employee drawer (a ZMS bucket has no person page of
-                // its own - the person is the same employee either way).
                 click: (event) => {
                   event.preventDefault();
                   openPerson(row.employeeEmail || row.email, null, 'marks');
@@ -846,8 +801,6 @@ export default {
           },
         },
         {
-          // Which product this mark set belongs to. Rtelogs keys are opaque
-          // driver ids; ZMS keys are ZMS driver ids, so the two sets never merge.
           key: 'sourceLabel', label: 'Source', width: 96, kind: 'text', sortable: true, minWidth: 80,
           render: (value, row) => el('span', {
             class: 'people-source-chip',
@@ -991,10 +944,6 @@ export default {
       return { el: view, refresh, signature };
     }
 
-    /**
-     * One-shot housekeeping: move legacy "zms:" driver keys out of Rtelogs
-     * buckets into the employees' ZMS buckets. Safe to run repeatedly.
-     */
     async function migrateZmsMarks() {
       const ok = await createConfirm({
         title: 'Move legacy ZMS marks?',
@@ -1031,12 +980,11 @@ export default {
           store.load('marks'),
           store.load('marksAlarms', { limit: ALARMS_LIMIT }),
         ]);
-      } catch { /* shown inline */ }
+      } catch {   }
     }
 
-    /* ------------------------------------------------------------ render */
 
-    let mounted = null;   // { el, refresh, signature, seg }
+    let mounted = null;
     let offlineBanner = null;
 
     function ensureOfflineBanner() {
@@ -1055,10 +1003,6 @@ export default {
       }
     }
 
-    /**
-     * Switch segments — the only path that tears down a subtree. Copy the
-     * segment bar in place so keyboard focus on it survives.
-     */
     function render() {
       if (disposed) return;
       preserveView(root, () => {
@@ -1074,7 +1018,6 @@ export default {
       });
     }
 
-    /** Shallow tuple compare: identity for objects, value for primitives. */
     function sigsEqual(a, b) {
       if (a === b) return true;
       if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
@@ -1084,7 +1027,6 @@ export default {
       return true;
     }
 
-    /** Patch the current segment in place. No DOM teardown. */
     function refreshCurrent() {
       if (disposed) return;
       if (!mounted || mounted.seg !== active) { render(); return; }
@@ -1095,11 +1037,8 @@ export default {
       ensureOfflineBanner();
     }
 
-    /* Post-mutation repaint: patch the mounted segment instead of rebuilding
-       the page. Used everywhere the data changed but the segment did not. */
     const refresh = () => refreshCurrent();
 
-    /* --------------------------------------------------------- mutations */
 
     function copyText(text) {
       if (!text) return;
@@ -1371,7 +1310,6 @@ export default {
       }
     }
 
-    /* -------------------------------------------------------- single link */
 
     function openLinkEmail(row) {
       if (!row || !row.operatorId || row.email) return;
@@ -1447,7 +1385,6 @@ export default {
       modal.open();
     }
 
-    /* -------------------------------------------------------- bulk link */
 
     function openBulkLink(rows) {
       const targets = (rows || []).filter((r) => r && r.operatorId);
@@ -1518,7 +1455,6 @@ export default {
       modal.open();
     }
 
-    /* ----------------------------------------------------------- import */
 
     function openImport() {
       const textarea = input({
@@ -1535,7 +1471,7 @@ export default {
           change: async (event) => {
             const f = event.target.files && event.target.files[0];
             if (!f) return;
-            try { textarea.value = await f.text(); } catch { /* ignore */ }
+            try { textarea.value = await f.text(); } catch {   }
           },
         },
       });
@@ -1714,7 +1650,6 @@ export default {
       modal.open();
     }
 
-    /* ------------------------------------------------------------ prune */
 
     function openPrune(email) {
       const ttl = input({ type: 'number', value: '30', min: 1, step: 1, ariaLabel: 'TTL days' });
@@ -1822,7 +1757,6 @@ export default {
       modal.open();
     }
 
-    /* ------------------------------------------------------- person drawer */
 
     const panelHosts = {
       overview: el('div', { class: 'people-section' }),
@@ -1867,8 +1801,6 @@ export default {
       fillPanels(email);
     }
 
-    /* Unlinked employees have no email, so the email-keyed overview endpoints
-       cannot load. Render their identity + edit form directly instead. */
     function openUnlinkedPerson(employee, editMode = false) {
       if (!employee) return;
       currentEmail = null;
@@ -2273,7 +2205,6 @@ export default {
       }
     }
 
-    /* ------------------------------------------------------------- boot */
 
     render();
 
@@ -2287,9 +2218,6 @@ export default {
 
     const unsubscribe = store.subscribe(() => {
       if (disposed) return;
-      /* Cheap signature gate: unrelated store writes (toasts, connection,
-         selection on other pages) never reach the DOM. When the segment is
-         already mounted, patch in place instead of re-rendering the page. */
       if (!mounted || mounted.seg !== active) {
         render();
         return;
@@ -2302,12 +2230,10 @@ export default {
       unmount() {
         disposed = true;
         unsubscribe();
-        try { personDrawer.close(); } catch { /* already closed */ }
+        try { personDrawer.close(); } catch {   }
         if (personDrawer.el && personDrawer.el.parentNode) personDrawer.el.remove();
       },
       onEvent() {
-        // The store refreshes config/marks on SSE events; the subscription above
-        // repaints when the data signature changes. Drawer panels refetch on open.
       },
     };
   },

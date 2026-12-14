@@ -1,34 +1,5 @@
 'use strict';
 
-// Location Review checked marks, held per portal account, plus the admin
-// forensics and gardening surface. Previously split between server.js and
-// routes/marks-extra.js; one router now owns the whole /api/lr/marks tree.
-//
-// OPEN (identity-scoped, rate limited, device-signed or legacy):
-//   GET  /api/lr/marks
-//   PUT  /api/lr/marks
-//
-// ADMIN:
-//   GET    /api/lr/marks/status
-//   GET    /api/lr/marks/history/:email
-//   GET    /api/lr/marks/export-all
-//   POST   /api/lr/marks/prune
-//   GET    /api/lr/marks/file/:email
-//   POST   /api/lr/marks/restore/:email
-//   GET    /api/lr/marks/detail/:email
-//   GET    /api/lr/marks/bucket/:email
-//   GET    /api/lr/marks/alarms
-//   GET    /api/lr/marks/join-report
-//   POST   /api/lr/marks/prune-drivers
-//   DELETE /api/lr/marks/:email
-//
-// IDENTITY MODEL: a PC is never bound to an employee. The actor for marks is
-// whoever is signed in to the portal on that machine, reported per request as
-// x-lr-email (+ x-lr-source for the product). The email is read from the
-// portal page by the approved device, so it is identity-by-page, not a
-// credential — the device signature is what authenticates the request, and the
-// per-device history of who was present and what they did lives in
-// device-activity.js.
 
 const express = require('express');
 const bus = require('../core/events');
@@ -43,9 +14,6 @@ const { clientIp, auditActor, audit, isAdminAuthed, requireServerAdminApi } = re
 
 const state = () => store.get();
 
-// GET+PUT together, per IP per window. Far above any real install's needs (a
-// pull at shift start, debounced pushes every few minutes) and far below
-// disk-stress levels.
 const marksRateLimited = createRateLimiter({
   limit: 60,
   windowMs: 60_000,
@@ -53,12 +21,6 @@ const marksRateLimited = createRateLimiter({
   onLimit: () => metrics.countRateLimit('marks'),
 });
 
-// Identity for the OPEN endpoints: the employee email from the x-lr-email
-// header. NEVER accepts tokens or credentials.
-//
-// `x-lr-source: zms` selects the ZMS bucket for that employee. The SAME header
-// email is sent for both products - one employee, two mark sets - and the
-// source only decides which bucket is read or written.
 function lrEmailOf(req) {
   const raw = req.get && req.get('x-lr-email');
   if (typeof raw !== 'string') return null;
@@ -67,18 +29,11 @@ function lrEmailOf(req) {
   return trimmed;
 }
 
-/** 'zms' when the client asked for the ZMS bucket, else 'rtelogs'. */
 function lrSourceOf(req) {
   const raw = req.get && req.get('x-lr-source');
   return typeof raw === 'string' && raw.trim().toLowerCase() === 'zms' ? 'zms' : 'rtelogs';
 }
 
-// Identity for the marks endpoints. A PC is NEVER bound to an employee: the
-// actor is whoever is signed in to the portal on that machine, which the
-// extension reports per request as x-lr-email (+ x-lr-source for the product).
-// An admin session names the employee with ?as=. The email is read from the
-// portal page, so it is identity-by-page, not a credential — the device
-// signature is what authenticates the request.
 function bindingOf(req) {
   if (req.device) {
     const email = lrEmailOf(req);
@@ -117,17 +72,10 @@ function validEmail(raw) {
   return email;
 }
 
-// Filename-safe form of a bucket key for Content-Disposition. Anything outside
-// this set (quotes, semicolons, whitespace, CR/LF) collapses to `_` so the
-// header value cannot carry extra parameters or inject a second header.
 function safeFilenamePart(raw) {
   return String(raw == null ? '' : raw).replace(/[^A-Za-z0-9._@-]/g, '_');
 }
 
-/**
- * Accept a BUCKET key from an admin URL: either "<email>" (Rtelogs) or
- * "zms:<email>" (ZMS). Returns the normalized key, or null when invalid.
- */
 function validBucketKey(raw) {
   const key = String(raw || '').trim().toLowerCase();
   if (!key || key.length > 260) return null;
@@ -138,9 +86,6 @@ function validBucketKey(raw) {
   return identity.key;
 }
 
-// Admin-session marks calls name the employee with ?as=. The per-employee
-// admin routes use it instead of the path segment, so the console keeps working
-// after x-lr-email stops being a credential.
 function adminMarksTarget(req) {
   const raw = req.query && typeof req.query.as === 'string' ? req.query.as.trim() : '';
   if (!raw) {
@@ -153,8 +98,6 @@ function adminMarksTarget(req) {
   return { key };
 }
 
-// A known employee for this product: Rtelogs matches `email`, ZMS matches
-// `zmsEmail`. Both resolve to the SAME employee record.
 function linkedEmployee(email, source = 'rtelogs') {
   if (!email) return null;
   const field = source === 'zms' ? 'zmsEmail' : 'email';
@@ -165,13 +108,10 @@ function linkedEmployee(email, source = 'rtelogs') {
   );
 }
 
-// Real session actor for marks-store history.
 function marksActor(req) {
   return { by: auditActor(req), actorDetail: `ip:${clientIp(req)}` };
 }
 
-// Item-level key set for a marks object: `driverUid\0itemId`, the same identity
-// marks-store.js uses internally. Used only to compute the SSE delta for a push.
 function markItemKeys(marksObj) {
   const keys = new Set();
   if (!marksObj || typeof marksObj !== 'object' || Array.isArray(marksObj)) return keys;
@@ -187,7 +127,6 @@ function markItemKeys(marksObj) {
 
 const router = express.Router();
 
-// ---------------------------------------------------------------- open surface
 
 router.get('/api/lr/marks', requireDeviceOrLegacy, (req, res) => {
   const ip = req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
@@ -203,19 +142,10 @@ router.get('/api/lr/marks', requireDeviceOrLegacy, (req, res) => {
   }
   const email = binding.email;
   const source = lrSourceOf(req);
-  // Buckets exist for any portal account an approved device reports, linked to
-  // the directory or not — the actor is the signed-in user, and the per-device
-  // activity log is what makes that attributable.
 
   const bucketKey = marks.bucketKeyFor(email, source);
   const bucket = marks.getBucket(bucketKey);
 
-  // Historically this GET migrated legacy "zms:" keys out of the Rtelogs
-  // bucket, which meant a READ could write to disk and bump the revision (so
-  // two concurrent readers raced and ETag clients saw phantom changes). The
-  // migration now lives on the explicit admin route below:
-  //   POST /api/lr/marks/migrate-zms
-  // Reading stays a pure read.
 
   const revision = bucket ? bucket.revision : 0;
   const updatedAt = bucket ? bucket.updatedAt : null;
@@ -232,8 +162,6 @@ router.get('/api/lr/marks', requireDeviceOrLegacy, (req, res) => {
     source,
     revision,
     updatedAt,
-    // An empty object when the employee has never pushed: a fresh install
-    // starts with zero marks and must not error.
     marks: bucket ? bucket.marks : {},
   });
 });
@@ -252,9 +180,6 @@ router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res
   }
   const email = binding.email;
   const source = lrSourceOf(req);
-  // Same rule as the GET: any portal account an approved device reports gets a
-  // bucket, linked or not. The signed-in account is the actor; the directory
-  // only adds the display name.
   const bucketKey = marks.bucketKeyFor(email, source);
 
   const body = req.body || {};
@@ -278,12 +203,8 @@ router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res
       : Number.isFinite(Number(rawBase))
         ? Number(rawBase)
         : null;
-  // Only an authenticated admin may override the conflict check. force from an
-  // unauthenticated caller is ignored so one request cannot wipe a bucket.
   const force = body.force === true && isAdminAuthed(req);
 
-  // Existing bucket: the caller must name the revision it based this push on.
-  // Without it there is no safe merge and a force push must never be implicit.
   if (serverRevision > 0 && baseRevision === null) {
     return res.status(409).json({
       ok: false,
@@ -292,10 +213,6 @@ router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res
     });
   }
 
-  // Conflict: the caller must base the push on exactly the revision it last
-  // saw. Checking only `serverRevision > baseRevision` let any caller send a
-  // large number and skip the check, so an unauthenticated push could replace
-  // the whole bucket. Admins may still force; everyone else must be current.
   if (!force && baseRevision !== null && baseRevision !== serverRevision) {
     return res.status(409).json({
       ok: false,
@@ -304,9 +221,6 @@ router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res
     });
   }
 
-  // putMarks() exposes revision + counts but NOT an item delta. Snapshot the
-  // pre-push bucket key set here and diff it after the write so the SSE event
-  // can carry the real added/removed counts.
   const prevKeys = markItemKeys(existing ? existing.marks : null);
   const result = marks.putMarks(bucketKey, v.marks, { action: 'push', by: email });
   const nextKeys = markItemKeys(v.marks);
@@ -330,17 +244,13 @@ router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res
   } catch {}
 });
 
-// ---------------------------------------------------------- admin: per-employee
 
-// Per-driver rows for one employee, joined to the driver index.
 router.get('/api/lr/marks/detail/:email', requireServerAdminApi, (req, res) => {
   const target = adminMarksTarget(req);
   if (target.error) return res.status(400).json({ ok: false, error: target.error });
   res.json(marks.detailFor(target.key));
 });
 
-// Raw marks bucket for one employee, JSON in place (no attachment header).
-// Two path segments, so it can never be shadowed by /api/lr/marks/:email.
 router.get('/api/lr/marks/bucket/:email', requireServerAdminApi, (req, res) => {
   const target = adminMarksTarget(req);
   if (target.error) return res.status(400).json({ ok: false, error: target.error });
@@ -384,7 +294,6 @@ router.get('/api/lr/marks/export-all', requireServerAdminApi, (req, res) => {
   res.json(marks.exportAll());
 });
 
-// Every alarm across every employee, joined and newest-first.
 router.get('/api/lr/marks/alarms', requireServerAdminApi, (req, res) => {
   const raw = req.query ? req.query.limit : undefined;
   let limit = 200;
@@ -399,12 +308,10 @@ router.get('/api/lr/marks/alarms', requireServerAdminApi, (req, res) => {
   res.json({ ok: true, rows, count: rows.length });
 });
 
-// Data-quality view of marks-key -> index-uid matching.
 router.get('/api/lr/marks/join-report', requireServerAdminApi, (req, res) => {
   res.json(marks.joinReport());
 });
 
-// ---------------------------------------------------------- admin: bulk actions
 
 router.post('/api/lr/marks/prune', requireServerAdminApi, ...jsonBody('64kb'), (req, res) => {
   const days = req.body ? req.body.days : undefined;
@@ -416,7 +323,6 @@ router.post('/api/lr/marks/prune', requireServerAdminApi, ...jsonBody('64kb'), (
   audit(req, { action: 'marks.prune', target: 'location-marks', summary: { pruned: r.pruned.length, days: r.days } });
 });
 
-// Per-driver prune. Body: { email?, ttlDays, dryRun? }.
 router.post('/api/lr/marks/prune-drivers', requireServerAdminApi, ...jsonBody('64kb'), (req, res) => {
   const body = req.body || {};
   const ttlDays = Number(body.ttlDays);
@@ -459,7 +365,6 @@ router.post('/api/lr/marks/prune-drivers', requireServerAdminApi, ...jsonBody('6
   res.json({ ok: true, ttlDays, ...r });
 });
 
-// ---------------------------------------------------- admin: file / restore / wipe
 
 router.get('/api/lr/marks/file/:email', requireServerAdminApi, (req, res) => {
   const target = adminMarksTarget(req);
@@ -487,16 +392,12 @@ router.post('/api/lr/marks/restore/:email', requireServerAdminApi, ...jsonBody('
   const target = adminMarksTarget(req);
   if (target.error) return res.status(400).json({ ok: false, error: target.error });
   const key = target.key;
-  // Resolve the employee for the bucket's OWN product: a "zms:<email>" bucket
-  // must match on zmsEmail, not the Rtelogs email field.
   const identity = marks.bucketIdentity(key);
   const employee = linkedEmployee(identity.email, identity.source);
   if (!employee) {
     return res.status(404).json({ ok: false, error: 'Unknown or unlinked employee.' });
   }
   const body = req.body || {};
-  // Accept a bare marks object and both download envelopes (/file/:email and
-  // export-all).
   let candidate = body;
   if (body && typeof body === 'object' && !Array.isArray(body)) {
     if (body.marks && typeof body.marks === 'object') candidate = body.marks;
@@ -520,8 +421,6 @@ router.post('/api/lr/marks/restore/:email', requireServerAdminApi, ...jsonBody('
   } catch {}
 });
 
-// Registered last: the two-segment admin paths above can never be captured by
-// this one, but `/api/lr/marks/<anything>` must only ever reach it as a wipe.
 router.delete('/api/lr/marks/:email', requireServerAdminApi, (req, res) => {
   const target = adminMarksTarget(req);
   if (target.error) return res.status(400).json({ ok: false, error: target.error });
@@ -537,17 +436,6 @@ router.delete('/api/lr/marks/:email', requireServerAdminApi, (req, res) => {
   } catch {}
 });
 
-/**
- * POST /api/lr/marks/migrate-zms
- *
- * One-shot: move every legacy "zms:" driver key out of its employee's RTELOGS
- * bucket and into that employee's ZMS bucket. Before ZMS had its own bucket,
- * ZMS marks were pushed into the Rtelogs bucket, told apart only by that key
- * prefix, where they polluted the orphan report.
- *
- * Idempotent: a second call finds nothing to move. dryRun: true reports what
- * WOULD move without writing.
- */
 router.post('/api/lr/marks/migrate-zms', requireServerAdminApi, ...jsonBody('64kb'), (req, res) => {
   if (typeof marks.migrateLegacyZms !== 'function') {
     return res.status(501).json({ ok: false, error: 'This marks store cannot migrate.' });
@@ -568,7 +456,6 @@ router.post('/api/lr/marks/migrate-zms', requireServerAdminApi, ...jsonBody('64k
 });
 
 module.exports = router;
-// Exported for the routes that need the same "linked employee" rule.
 module.exports.linkedEmployee = linkedEmployee;
 module.exports.validEmail = validEmail;
 module.exports.validBucketKey = validBucketKey;

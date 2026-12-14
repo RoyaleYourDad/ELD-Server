@@ -1,19 +1,5 @@
 'use strict';
 
-// Trucks Guard alerts. Previously split between server.js (write + read) and
-// routes/alerts-extra.js (ack + stats); one router now owns the surface.
-//
-//   POST /api/trucks-guard/alerts          extension only (Origin allowlist)
-//   GET  /api/trucks-guard/alerts          admin
-//   POST /api/trucks-guard/alerts/:id/ack  admin
-//   GET  /api/trucks-guard/stats           admin
-//
-// The write route is unauthenticated but Origin-gated: missing/empty Origin is
-// allowed (non-browser clients), as are the listed ELD dashboard hosts and
-// callers presenting `x-eld-client: trucks-guard` (plus `x-alert-secret` when
-// ELD_ALERT_SECRET is set); anything else gets 403. It touches disk, so it is
-// rate limited. It accepts no credentials and no truck data, and never echoes
-// anything back. The client IP is derived here, never trusted from the body.
 
 const crypto = require('crypto');
 const express = require('express');
@@ -25,13 +11,6 @@ const metrics = require('../core/metrics');
 const { requireDeviceOrLegacy, bodyVerify, bodyGuard } = require('../middleware/device-auth');
 const { audit, requireServerAdminApi } = require('../spine');
 
-// The extension's content-script POST is a CORS-simple, no-cors text/plain
-// request, so it carries no custom header and cannot be preflighted: the
-// Origin header (set by the browser and not forgeable from page JS) is the
-// effective CSRF control. Non-browser clients send no Origin. A page on any
-// other origin is refused. Browser callers that *can* preflight may instead
-// present the x-eld-client header (plus x-alert-secret if ELD_ALERT_SECRET is
-// set); that header path is why the secret stays optional.
 const TG_CLIENT_HEADER = 'x-eld-client';
 const TG_CLIENT_VALUE = 'trucks-guard';
 const TG_ALERT_SECRET = process.env.ELD_ALERT_SECRET || '';
@@ -53,7 +32,7 @@ function tgSecretMatches(given) {
 }
 
 function tgOriginAllowed(origin) {
-  if (typeof origin !== 'string' || !origin.trim()) return true; // curl/CLI
+  if (typeof origin !== 'string' || !origin.trim()) return true;
   try {
     const host = new URL(origin).hostname.toLowerCase();
     return TG_ALLOWED_ORIGIN_HOSTS.has(host);
@@ -68,8 +47,6 @@ function tgClientAllowed(req) {
   return tgSecretMatches(req.get('x-alert-secret'));
 }
 
-// Persistence, rotation, ids, acks and the shared 20/min/IP limiter all live in
-// alerts-store.js. Metrics are counted here by watching the store's limiter.
 function alertRateLimited(ip) {
   const limited = alertsStore.alertRateLimited(ip);
   if (limited) metrics.countRateLimit('trucksGuardAlerts');
@@ -80,9 +57,6 @@ function tgString(value, max) {
   return typeof value === 'string' ? value.trim().slice(0, max) : null;
 }
 
-// Accept both application/json (tests/admin scripts) and text/plain (the
-// extension's CORS-simple fire-and-forget POST, which must not preflight).
-// The verify hook binds the device signature to the exact bytes received.
 const tgBodyParser = [
   express.json({ limit: '16kb', verify: bodyVerify }),
   express.text({ type: 'text/plain', limit: '16kb', verify: bodyVerify }),
@@ -134,12 +108,9 @@ router.post('/api/trucks-guard/alerts', requireDeviceOrLegacy, tgBodyParser, (re
     return res.status(500).json({ ok: false, error: 'Could not record alert.' });
   }
 
-  // Never echo anything back.
   res.json({ ok: true });
   audit(req, { action: 'guard.alert', target: company || email || 'trucks-guard', summary: { reason } });
   if (req.device) {
-    // The alert carries the portal account that was signed in when the guarded
-    // action was attempted: fold it into the device's identity timeline too.
     deviceStore.recordIdentity(req.device.deviceId, { portal: 'rtelogs', email, ip });
     activity.append({
       deviceId: req.device.deviceId,
@@ -155,9 +126,6 @@ router.post('/api/trucks-guard/alerts', requireDeviceOrLegacy, tgBodyParser, (re
 });
 
 router.get('/api/trucks-guard/alerts', requireServerAdminApi, (req, res) => {
-  // Rotation-aware read (live file + `.1`), newest first. Optional
-  // limit/offset (limit default 200, max 1000), clamped so an out-of-range
-  // value never turns a previously-successful read into an error.
   const q = req.query || {};
   const rawLimit = Number(q.limit);
   const limit = Number.isFinite(rawLimit) && rawLimit > 0

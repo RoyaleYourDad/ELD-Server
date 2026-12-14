@@ -1,41 +1,19 @@
-// Seeds the employee directory into a running config server.
-//
-// Source format, one person per line, pipe-delimited:
-//   01. Shaxboz                   | Employee ID: 225 | Match ID: l8w70DUySOONnjpL |
-//
-// Parsed into { name, operatorId, internalId, email: null } records and PUT
-// (full replace) to /api/employees. Idempotent-ish: re-running REPLACES the
-// whole directory, so any manually linked rtelogs emails are wiped - the
-// script prints that warning loudly on every run.
-//
-// The seed file is an INPUT, not part of the server tree: point ELD_SEED_FILE
-// at it. With no override, a random.txt at the repo root is used if present.
-//
-// Usage: node server/scripts/seed-employees.mjs
-// Reads the admin password from ELD_ADMIN_PASSWORD or falls back to the
-// default for this deployment.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BASE_URL = process.env.ELD_BASE_URL || 'http://127.0.0.1:8787';
-// No default password: a hardcoded fallback let a mistaken run authenticate
-// against a real server and wipe the directory. The password must be supplied.
 const PASSWORD = process.env.ELD_ADMIN_PASSWORD || '';
-// A --replace/--yes flag (or ELD_SEED_CONFIRM=1) is required to write. Without
-// it the script previews what it WOULD do and changes nothing.
 const CONFIRM =
   process.argv.includes('--replace') ||
   process.argv.includes('--yes') ||
   process.env.ELD_SEED_CONFIRM === '1';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// scripts/ -> server/ -> repo root
 const REPO_ROOT = path.resolve(here, '..', '..');
 const SOURCE_FILE = process.env.ELD_SEED_FILE || path.join(REPO_ROOT, 'random.txt');
 
-// "01. Name  | Employee ID: 225 | Match ID: l8w70DUySOONnjpL |"
 const LINE_RE = /^\s*(\d+)\.\s+(.+?)\s*\|\s*Employee ID:\s*(\S+)\s*\|\s*Match ID:\s*([A-Za-z0-9]{16})\s*\|?\s*$/;
 
 function parse(source) {
@@ -52,9 +30,6 @@ function parse(source) {
       continue;
     }
     const [, num, rawName, employeeId, matchId] = m;
-    // Name is kept verbatim apart from the outer trim (regex already trimmed);
-    // doubles like "Xojiakbar 2", suffixes like "NEW"/"TR" and double spaces
-    // stay exactly as written in the file.
     const name = rawName.trim();
     if (!name) {
       failures.push(`line ${i + 1}: empty name`);
@@ -166,7 +141,6 @@ async function main() {
   const saved = await api('PUT', '/api/employees', { token, body: records });
   console.log(`  saved      ${saved.employees.length} employees (rev ${saved.revision})`);
 
-  // Summary table
   const nameW = Math.max('Name'.length, ...saved.employees.map((e) => (e.name || '').length));
   const opW = 'Operator ID'.length;
   const intW = 'Internal app ID'.length;

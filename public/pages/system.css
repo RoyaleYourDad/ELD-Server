@@ -1,31 +1,3 @@
-/* ==========================================================================
-   SYSTEM page — Backups · Sessions · Server
-   Owner: pages/system.css (loaded after primitives + shell)
-
-   The page module builds its DOM from the shared `ui-*` primitives and
-   `data-*` hooks; it declares no `sys-*` classes. It also carries inline
-   style objects whose camelCase keys are dropped by CSSStyleDeclaration
-   .setProperty(), so the layout/type those objects intend is supplied here.
-   Every value comes from tokens.css — no literal color, length or duration.
-
-   Selectors therefore bind to the real hooks:
-     [data-page="system"]                 page section (data-segment = tab)
-     [role="tab"][data-segment]           segment bar + tabs
-     .ui-grid-2                           sessions table + password panel
-     [data-role="lockout-banner"]         lockout banner
-     [data-role="metrics-line"] + div     metrics disclosure / table
-     .ui-row[data-job]                    jobs lines
-     div[style*="display: grid"]          health key/value rows
-     div:has(> button[aria-expanded])     disclosures
-
-   A small set of semantic `.sys-*` classes is also defined so the page can
-   adopt them without another CSS change; they are documented per block.
-   ========================================================================== */
-
-/* ==========================================================================
-   Segment bar and tabs
-   ========================================================================== */
-
 .sys-segments,
 .ui-page[data-page="system"] > .ui-toolbar[role="tablist"] {
   display: inline-flex;
@@ -44,8 +16,6 @@
   align-items: center;
   padding: 0 0 var(--sp-2);
   border: 0;
-  /* Inline `border: 0` wins over a normal declaration, so the 2px underline
-     has to be asserted. */
   border-bottom: calc(var(--bw) * 2) solid transparent !important;
   background: transparent;
   font: inherit;
@@ -73,13 +43,6 @@
   border-bottom-color: var(--c-text-1) !important;
 }
 
-/* ==========================================================================
-   Sections and headings
-   The live headings are bare <div>s with no hook, so this block documents the
-   intended shape for the `.sys-section` / `.sys-section-heading` classes.
-   Sentence case, 12px, medium — never uppercase.
-   ========================================================================== */
-
 .sys-section {
   padding: var(--sp-4) 0;
   border-top: var(--bw) solid var(--c-border);
@@ -101,10 +64,6 @@
   margin-bottom: var(--sp-2);
 }
 
-/* ==========================================================================
-   Sessions — table and password form side by side at >= 900px
-   ========================================================================== */
-
 .sys-sessions,
 .ui-page[data-page="system"][data-segment="sessions"] .ui-grid-2 {
   display: grid;
@@ -117,8 +76,6 @@
 .ui-page[data-page="system"][data-segment="sessions"] .ui-grid-2 > div {
   min-width: 0;
 }
-
-/* 320px fixed column, expressed with tokens (w-list + sp-10). */
 @media (min-width: 900px) {
   .sys-sessions,
   .ui-page[data-page="system"][data-segment="sessions"] .ui-grid-2 {
@@ -148,10 +105,6 @@
   color: var(--c-text-1);
 }
 
-/* ==========================================================================
-   Lockout banner — danger text on a danger tint, mono countdown
-   ========================================================================== */
-
 .sys-lockout,
 .ui-page[data-page="system"] .ui-banner[data-role="lockout-banner"] {
   padding: var(--sp-3);
@@ -164,12 +117,6 @@
   font-variant-numeric: var(--numeric);
   overflow-wrap: anywhere;
 }
-
-/* ==========================================================================
-   Health — two-column key/value list
-   defRow() emits `display:grid` inline (the one camelCase-free style that
-   lands), which is the hook used here.
-   ========================================================================== */
 
 .sys-health {
   display: flex;
@@ -199,10 +146,6 @@
   color: var(--c-text-1);
   overflow-wrap: anywhere;
 }
-
-/* ==========================================================================
-   Jobs — single 12px line per job, action right aligned, detail below
-   ========================================================================== */
 
 .sys-jobs {
   display: flex;
@@ -244,10 +187,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ==========================================================================
-   Storage — one summary line, detail in its disclosure
-   ========================================================================== */
-
 .sys-storage,
 .ui-page[data-page="system"] .ui-row:not([data-job]) {
   display: flex;
@@ -258,10 +197,6 @@
   font-size: var(--fs-2);
   color: var(--c-text-2) !important;
 }
-
-/* ==========================================================================
-   Metrics — summary line, compact mono table inside the disclosure
-   ========================================================================== */
 
 .sys-metrics,
 .ui-page[data-page="system"] [data-role="metrics-line"] {
@@ -278,12 +213,6 @@
 .ui-page[data-page="system"] [data-role="metrics-line"] + div .ui-td {
   font-variant-numeric: var(--numeric);
 }
-
-/* ==========================================================================
-   Disclosures — 12px clickable summary line + surface-2 panel
-   The module swaps the caret glyph (▸/▾) rather than transforming it; the
-   transition is still declared so a future icon rotates in place.
-   ========================================================================== */
 
 .ui-page[data-page="system"] div:has(> button[aria-expanded]) {
   display: flex;
@@ -329,12 +258,6 @@
   border-radius: var(--r-control);
   background: var(--c-canvas);
 }
-
-/* ==========================================================================
-   Danger zone — full-width rule above, danger heading, no tinted section
-   The module renders it as the last child of the server page; the row before
-   it is the rule. Only the action button carries danger styling.
-   ========================================================================== */
 
 .sys-danger {
   margin-top: var(--sp-6);
@@ -388,10 +311,6 @@
   color: var(--c-text-2);
   max-width: calc(var(--w-content) / 2);
 }
-
-/* ==========================================================================
-   Devices — enrollment approvals card and approved-device table
-   ========================================================================== */
 
 .sys-device-note {
   display: flex;
@@ -641,10 +560,6 @@
     flex: 1 1 auto;
   }
 }
-
-/* ==========================================================================
-   Narrow viewport — no horizontal page scroll
-   ========================================================================== */
 
 @media (max-width: 599px) {
   .ui-page[data-page="system"] > .ui-toolbar[role="tablist"] {

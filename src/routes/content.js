@@ -1,15 +1,5 @@
 'use strict';
 
-// Copy Info content: templates and dropdown buttons.
-//
-//   GET    /api/templates   OPEN    GET /api/buttons   OPEN
-//   PUT    /api/templates   admin   PUT /api/buttons   admin
-//   POST   /api/templates   admin
-//   PUT    /api/templates/:id  admin
-//   DELETE /api/templates/:id  admin
-//
-// Templates are the one place content lives; the bundle ships none, so this is
-// the single source the extension reads through /api/config.
 
 const express = require('express');
 const store = require('../core/store');
@@ -21,7 +11,6 @@ const state = () => store.get();
 
 const router = express.Router();
 
-// ---------------------------------------------------------------- templates
 
 router.get('/api/templates', requireDevice, (req, res) => {
   res.json({ ok: true, templates: state().templates });
@@ -99,7 +88,6 @@ router.delete('/api/templates/:id', requireAdminOrDevice, (req, res) => {
   audit(req, { action: 'templates.delete', target: id, summary: { removed: 1 }, revision: saved.revision });
 });
 
-// ------------------------------------------------------------------ buttons
 
 router.get('/api/buttons', requireDevice, (req, res) => {
   res.json({ ok: true, dropdownButtons: state().templates.dropdownButtons });

@@ -1,13 +1,3 @@
-/* ==========================================================================
-   ELD Tools Hub — primitive styles
-   Every value comes from tokens.css. No literal color, size, radius, shadow,
-   or duration is declared here.
-   ========================================================================== */
-
-/* ==========================================================================
-   Generic layout utilities (pages use these; shell CSS is owned elsewhere)
-   ========================================================================== */
-
 .ui-page {
   padding: var(--sp-6);
   max-width: var(--w-content);
@@ -78,10 +68,6 @@
   border: 0;
 }
 
-/* ==========================================================================
-   Buttons
-   ========================================================================== */
-
 .ui-btn {
   display: inline-flex;
   align-items: center;
@@ -100,9 +86,6 @@
               border-color var(--dur-fast) var(--ease),
               color var(--dur-fast) var(--ease);
 }
-
-/* Tactile press: a half pixel drop, no transition on transform so it is
-   immediate and never bounces. */
 .ui-btn:active:not(:disabled) {
   transform: translateY(0.5px);
 }
@@ -206,10 +189,6 @@
   border-color: transparent;
 }
 
-/* ==========================================================================
-   Badges
-   ========================================================================== */
-
 .ui-badge {
   display: inline-flex;
   align-items: center;
@@ -243,10 +222,6 @@
   color: var(--c-danger);
 }
 
-/* ==========================================================================
-   Toggle
-   ========================================================================== */
-
 .ui-toggle {
   position: relative;
   display: inline-flex;
@@ -262,10 +237,6 @@
   transition: background-color var(--dur-fast) var(--ease),
               border-color var(--dur-fast) var(--ease);
 }
-
-/* Geometry: 28px track - 2 x 1px border = 26px of travel space for a 12px
-   knob, so the knob sits 1px inside each end. Keep the inset and the checked
-   translate symmetric (1 + 12 + 12 + 1 = 26) or the knob overhangs the pill. */
 .ui-toggle-knob {
   position: absolute;
   top: calc(var(--bw));
@@ -301,10 +272,6 @@
   cursor: not-allowed;
   opacity: 0.5;
 }
-
-/* ==========================================================================
-   Inputs, selects, textareas
-   ========================================================================== */
 
 .ui-input {
   width: 100%;
@@ -380,10 +347,6 @@
   box-shadow: var(--ring);
 }
 
-/* ==========================================================================
-   Field
-   ========================================================================== */
-
 .ui-field {
   display: flex;
   flex-direction: column;
@@ -416,10 +379,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ==========================================================================
-   Skeleton
-   ========================================================================== */
-
 .ui-skeleton {
   display: flex;
   flex-direction: column;
@@ -442,10 +401,6 @@
   border-radius: var(--r-control);
   background: var(--c-skeleton);
 }
-
-/* ==========================================================================
-   Empty / error states
-   ========================================================================== */
 
 .ui-empty {
   display: flex;
@@ -492,10 +447,6 @@
   display: flex;
   gap: var(--sp-2);
 }
-
-/* ==========================================================================
-   Table
-   ========================================================================== */
 
 .ui-table-wrap {
   border: var(--bw) solid var(--c-border);
@@ -815,9 +766,6 @@
   display: inline-flex;
   transition: transform var(--dur-fast) var(--ease);
 }
-
-/* Disclosure chevron flips in place when the row is expanded. The button
-   toggles aria-expanded, so no extra class is needed. */
 .ui-expand-btn[aria-expanded="true"] .ui-chevron {
   transform: rotate(90deg);
 }
@@ -830,8 +778,6 @@
 .ui-expand-btn:active {
   background: var(--c-active);
 }
-
-/* Popover / overflow menu */
 
 .ui-popover {
   position: absolute;
@@ -895,10 +841,6 @@
   color: var(--c-text-3);
   cursor: not-allowed;
 }
-
-/* ==========================================================================
-   Drawer
-   ========================================================================== */
 
 .ui-drawer-overlay {
   position: fixed;
@@ -1079,10 +1021,6 @@
   }
 }
 
-/* ==========================================================================
-   Modal
-   ========================================================================== */
-
 .ui-modal-overlay {
   position: fixed;
   inset: 0;
@@ -1195,10 +1133,6 @@
     padding-right: var(--sp-4);
   }
 }
-
-/* ==========================================================================
-   Filter bar
-   ========================================================================== */
 
 .ui-filterbar {
   display: flex;
@@ -1415,10 +1349,6 @@
     flex: 1 1 auto;
   }
 }
-
-/* ==========================================================================
-   Toast
-   ========================================================================== */
 
 .ui-toast-stack {
   position: fixed;

@@ -1,17 +1,5 @@
 'use strict';
 
-// Device-signed request gates.
-//
-// requireDevice             device signature required; an admin session is also accepted
-// requireDeviceStrict       device signature only (no admin session)
-// requireDeviceOrAdmin      alias for requireDevice (device or admin)
-// requireAdminOrDevice      admin session or device signature (admin routes)
-// requireDeviceOrLegacy     requireDevice, except ELD_ALLOW_LEGACY_CLIENTS=1 lets
-//                           requests without device headers through for migration
-//
-// A request body is verified by the route's parser (jsonBody/textBody): the
-// signature binds the exact bytes received, so parsing never happens before the
-// device gate. GET/HEAD requests are verified immediately in the gate.
 
 const express = require('express');
 const deviceStore = require('../core/device-store');
@@ -24,8 +12,6 @@ function legacyEnabled() {
   return process.env.ELD_ALLOW_LEGACY_CLIENTS === '1';
 }
 
-// Explicit opt-out for development. Production always enforces the listed
-// route policy; ELD_REQUIRE_DEVICE=1 forces it everywhere the gates are used.
 function enforcementDisabled() {
   return process.env.ELD_REQUIRE_DEVICE === '0' && process.env.NODE_ENV !== 'production';
 }
@@ -70,7 +56,6 @@ function finishDevice(req) {
   deviceStore.touch(device.deviceId, { ip: clientIp(req) });
 }
 
-/** Returns true when the request is authenticated (or an error was sent). */
 function authenticate(req, res) {
   const deviceId = deviceIdOf(req);
   if (!deviceId) {
@@ -146,14 +131,6 @@ function requireAdminOrDevice(req, res, next) {
   return next();
 }
 
-/**
- * express body-parser verify hook: finish the deferred device signature over
- * the exact bytes the parser received. Never throws; bodyGuard reports failure.
- *
- * body-parser calls verify(req, res, buf, encoding) — the buffer is the THIRD
- * argument. Taking (req, buffer) here silently hashed the response object and
- * rejected every signed write.
- */
 function bodyVerify(req, res, buffer) {
   if (!req.deviceAuth || !req.deviceAuth.needsBody) return;
   if (!Buffer.isBuffer(buffer)) {
@@ -180,7 +157,6 @@ function bodyVerify(req, res, buffer) {
   }
 }
 
-/** Middleware placed after a body parser to reject a failed deferred check. */
 function bodyGuard(req, res, next) {
   if (req.deviceAuth) {
     if (req.deviceAuth.error) {

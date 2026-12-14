@@ -149,9 +149,15 @@ whoever is signed in to the portal on that machine at that moment:
   credential: the device signature is what authenticates the request, and the
   activity log is what makes misuse attributable afterwards.
 
-Console: **System → Devices** shows the latest sign-in per portal in the
-"Signed in" column and a **History** action with the per-hour presence grid
-("this hour this person was here") and the raw activity feed.
+Console: **History** is a first-class page in the left navigation. It lists
+every PC (revoked ones included, badged), filters by PC / application / user,
+and renders each PC as:
+
+    PC (label, id, ip, last activity, currently signed in per portal)
+      └─ session: [Rtelogs|ZMS] User Name (email) · Dec 14 · 12:30 PM – 2:05 PM · 1 h 35 min · 2 mark saves
+           └─ every recorded action with its timestamp
+
+The **Devices** screen keeps a compact History shortcut with the same data.
 
 ## Body parsing
 

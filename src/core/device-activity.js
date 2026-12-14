@@ -123,8 +123,147 @@ function rotateIfNeeded() {
   }
 }
 
+/* ------------------------------------------------------------ derived views */
+
+/** Newest-first entries across ALL devices (capped). Powers the overview. */
+function readAll({ limit = 5000 } = {}) {
+  const cap = Number.isFinite(Number(limit)) ? Math.min(Math.max(Number(limit), 1), 20000) : 5000;
+  try {
+    if (!fs.existsSync(ACTIVITY_FILE)) return [];
+    const raw = fs.readFileSync(ACTIVITY_FILE, 'utf8');
+    const lines = raw.split('\n');
+    const out = [];
+    for (let i = lines.length - 1; i >= 0 && out.length < cap; i -= 1) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      try {
+        const entry = JSON.parse(line);
+        if (entry && entry.deviceId) out.push(entry);
+      } catch {
+        /* torn line after a crash: skip */
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+// A "session" is one continuous signed-in period of one portal account on one
+// device: same (portal, email), and no gap longer than SESSION_GAP_MS between
+// consecutive records. Heartbeat identity reports (hourly) keep a session
+// alive; two hours of silence ends it — honest, since the page gives us no
+// sign-out event.
+const SESSION_GAP_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Cluster chronological entries into sessions. Entries must all belong to one
+ * device. Returns sessions oldest-first:
+ *   { portal, email, name, start, end, lastTs, counts, entries }
+ */
+function buildSessions(entries, { gapMs = SESSION_GAP_MS } = {}) {
+  const sorted = (Array.isArray(entries) ? entries : [])
+    .slice()
+    .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+
+  const sessions = [];
+  let cur = null;
+  for (const entry of sorted) {
+    const key = `${entry.portal || ''}|${entry.email || ''}`;
+    const ts = Date.parse(entry.at) || 0;
+    if (cur && cur.key === key && ts - cur.lastTs <= gapMs) {
+      cur.entries.push(entry);
+      cur.lastTs = Math.max(cur.lastTs, ts);
+      cur.end = entry.at;
+      if (entry.name) cur.name = entry.name;
+    } else {
+      cur = {
+        key,
+        portal: entry.portal || null,
+        email: entry.email || null,
+        name: entry.name || null,
+        start: entry.at,
+        end: entry.at,
+        lastTs: ts,
+        counts: {},
+        entries: [entry],
+      };
+      sessions.push(cur);
+    }
+    cur.counts[entry.kind] = (cur.counts[entry.kind] || 0) + 1;
+  }
+  return sessions;
+}
+
+/**
+ * Sessions for one device, NEWEST first, with the raw entries trimmed per
+ * session so a noisy month cannot produce a megabyte response.
+ */
+function sessionsForDevice(deviceId, { gapMs, sessionLimit = 120, entriesPerSession = 300 } = {}) {
+  const all = forDevice(deviceId, { limit: 20000 });
+  const sessions = buildSessions(all, { gapMs })
+    .reverse()
+    .slice(0, Math.max(1, Math.min(sessionLimit, 500)));
+  for (const session of sessions) {
+    if (session.entries.length > entriesPerSession) {
+      session.entriesTruncated = session.entries.length - entriesPerSession;
+      session.entries = session.entries.slice(-entriesPerSession);
+    }
+  }
+  return sessions;
+}
+
+/**
+ * Cross-device summary for the History page's PC list: one row per device
+ * (joined against devices.json by the caller), newest activity first.
+ */
+function overview() {
+  const entries = readAll({ limit: 20000 });
+  const byDevice = new Map();
+  for (const entry of entries) {
+    let bucket = byDevice.get(entry.deviceId);
+    if (!bucket) {
+      bucket = [];
+      byDevice.set(entry.deviceId, bucket);
+    }
+    bucket.push(entry);
+  }
+
+  const rows = [];
+  for (const [deviceId, list] of byDevice) {
+    const sessions = buildSessions(list);
+    const users = new Map();
+    let lastActivityAt = null;
+    const counts = {};
+    for (const entry of list) {
+      if (!lastActivityAt || entry.at > lastActivityAt) lastActivityAt = entry.at;
+      counts[entry.kind] = (counts[entry.kind] || 0) + 1;
+      if (entry.portal && entry.email) {
+        const userKey = `${entry.portal}|${entry.email}`;
+        const prev = users.get(userKey);
+        if (!prev || entry.at > prev.lastAt) {
+          users.set(userKey, { portal: entry.portal, email: entry.email, name: entry.name || (prev && prev.name) || null, lastAt: entry.at });
+        }
+      }
+    }
+    rows.push({
+      deviceId,
+      lastActivityAt,
+      sessionCount: sessions.length,
+      users: [...users.values()].sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1)),
+      counts,
+    });
+  }
+  rows.sort((a, b) => ((a.lastActivityAt || '') < (b.lastActivityAt || '') ? 1 : -1));
+  return rows;
+}
+
 module.exports = {
   ACTIVITY_FILE,
   append,
   forDevice,
+  readAll,
+  buildSessions,
+  sessionsForDevice,
+  overview,
 };

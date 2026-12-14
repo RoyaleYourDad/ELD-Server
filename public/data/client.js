@@ -271,10 +271,19 @@ const devices = {
     }),
 };
 
+/* ----------------------------------------------------------------- history */
+
+const history = {
+  /** Per-PC overview: every device + last activity, users, session counts. */
+  overview: (opts) => request('/admin/device-history', opts),
+  /** One PC's sessions (per portal account), newest first. */
+  device: (deviceId, params, opts) =>
+    request(`/admin/device-history/${encodeURIComponent(deviceId)}`, { ...opts, query: params || {} }),
+};
+
 /* ---------------------------------------------------------------- registry */
 
-const registry = {
-  handoff: (body, opts) =>
+const registry = {  handoff: (body, opts) =>
     request('/registry/handoff', { ...opts, method: 'POST', body }),
   list: (opts) => request('/registry/list', opts),
   prefer: (email, opts) =>
@@ -629,6 +638,7 @@ export const api = {
   etagCache,
   auth,
   devices,
+  history,
   registry,
   marks,
   crawler,

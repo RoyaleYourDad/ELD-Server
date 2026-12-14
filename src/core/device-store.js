@@ -403,10 +403,10 @@ function getDevice(deviceId) {
   return store.devices.find((d) => d.deviceId === deviceId) || null;
 }
 
-function listDevices() {
+function listDevices({ includeRevoked = false } = {}) {
   const store = load();
   return store.devices
-    .filter((d) => !d.revokedAt)
+    .filter((d) => includeRevoked || !d.revokedAt)
     .map((d) => ({
       deviceId: d.deviceId,
       label: d.label,
@@ -415,6 +415,7 @@ function listDevices() {
       createdAt: d.createdAt,
       lastSeenAt: d.lastSeenAt,
       ip: d.ip,
+      revokedAt: d.revokedAt || null,
     }));
 }
 

@@ -14,8 +14,11 @@ const metrics = require('../core/metrics');
 const { createRateLimiter } = require('../core/rate-limit');
 const { clientIp, userAgentOf } = require('../spine');
 
+// Auto-enrollment means a freshly imaged room can start many installs at once,
+// often behind one NAT address. The pending-request cap is the real guard; this
+// limiter only stops a flood.
 const startRateLimited = createRateLimiter({
-  limit: 10,
+  limit: 60,
   windowMs: 60_000,
   maxKeys: 10_000,
   onLimit: () => metrics.countRateLimit('enrollStart'),
@@ -47,12 +50,18 @@ router.post('/api/enroll/start', (req, res) => {
     return res.status(400).json({ ok: false, error: result.error });
   }
 
-  return res.status(201).json({
+  const payload = {
     ok: true,
     requestId: result.requestId,
     code: result.code,
     expiresAt: result.expiresAt,
-  });
+  };
+  if (result.reused) payload.reused = true;
+  if (result.alreadyApproved) {
+    payload.alreadyApproved = true;
+    payload.deviceId = result.deviceId;
+  }
+  return res.status(201).json(payload);
 });
 
 router.get('/api/enroll/status', (req, res) => {

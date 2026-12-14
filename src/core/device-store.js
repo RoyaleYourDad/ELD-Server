@@ -7,14 +7,20 @@
 //     schema: 1,
 //     pending: [ { requestId, code, publicKeyJwk, fingerprint, label,
 //                  userAgent, ip, createdAt, expiresAt, status, deviceId? } ],
-//     devices: [ { deviceId, publicKeyJwk, fingerprint, label, employeeEmail,
+//     devices: [ { deviceId, publicKeyJwk, fingerprint, label, identities,
 //                  code, createdAt, lastSeenAt, ip, revokedAt } ]
 //   }
 //
-// Pending requests expire after 10 minutes; at most 32 are kept (oldest
-// evicted). Expiry is applied on read. Every write goes to a temp file first,
-// then renames over the real file - the same crash-safety rule store.js uses
-// for config.json. Secrets are never stored or logged here.
+// `identities` is the last reported portal sign-in per product
+// ({ rtelogs: { email, name, at }, zms: { ... } }). A PC is NEVER bound to an
+// employee: whoever is signed in to the portal on that PC is the actor, and the
+// per-device history of who was present and what they did lives in
+// device-activity.js (data/device-activity.jsonl).
+//
+// Pending requests expire (see ELD_ENROLL_TTL_MINUTES); at most MAX_PENDING are
+// kept (oldest evicted). Expiry is applied on read. Every write goes to a temp
+// file first, then renames over the real file - the same crash-safety rule
+// store.js uses for config.json. Secrets are never stored or logged here.
 
 const fs = require('fs');
 const path = require('path');
@@ -22,13 +28,52 @@ const crypto = require('crypto');
 
 const { DATA_DIR } = require('./paths');
 
+function envInt(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(Math.max(value, min), max);
+}
+
 const DEVICES_FILE = path.join(DATA_DIR, 'devices.json');
-const PENDING_TTL_MS = 10 * 60 * 1000;
-const MAX_PENDING = 32;
+// Extensions request approval automatically now, so a request must survive
+// long enough for an admin to sit down and approve a batch. 24 hours by
+// default; ELD_ENROLL_TTL_MINUTES tunes it (1 minute .. 7 days).
+const PENDING_TTL_MS =
+  envInt('ELD_ENROLL_TTL_MINUTES', 24 * 60, 1, 7 * 24 * 60) * 60 * 1000;
+// Mass rollouts can queue more than 32 machines at once.
+const MAX_PENDING = envInt('ELD_ENROLL_MAX_PENDING', 256, 8, 2048);
 const TERMINAL_RETENTION_MS = 60 * 60 * 1000;
 const SEEN_PERSIST_MS = 60 * 1000;
 const MAX_LABEL_CHARS = 80;
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+// Portal products a device can be signed in to. One PC may carry both at once.
+const PORTALS = ['rtelogs', 'zms'];
+// Same shape as registry-store's EMAIL_RE; kept local so this module stays
+// dependency-free.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Last reported sign-in per portal: { rtelogs: {email,name,at}, zms: {...} }. */
+function normalizeIdentities(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const portal of PORTALS) {
+    const entry = raw[portal];
+    if (!entry || typeof entry !== 'object') continue;
+    const email = typeof entry.email === 'string' ? entry.email.trim().toLowerCase() : '';
+    if (!email || email.length > 254 || !EMAIL_RE.test(email)) continue;
+    out[portal] = {
+      email,
+      name:
+        typeof entry.name === 'string' && entry.name.trim() && entry.name.trim().length <= 120
+          ? entry.name.trim()
+          : null,
+      at: typeof entry.at === 'string' && !Number.isNaN(Date.parse(entry.at)) ? entry.at : null,
+    };
+  }
+  return out;
+}
 
 let cache = null;
 const persistedSeen = new Map();
@@ -123,10 +168,7 @@ function normalizeDevice(raw) {
     publicKeyJwk: jwk,
     fingerprint: typeof raw.fingerprint === 'string' ? raw.fingerprint : fingerprintOf(jwk),
     label: normalizeLabel(raw.label),
-    employeeEmail:
-      typeof raw.employeeEmail === 'string' && raw.employeeEmail.trim()
-        ? raw.employeeEmail.trim().toLowerCase()
-        : null,
+    identities: normalizeIdentities(raw.identities),
     code: typeof raw.code === 'string' ? raw.code : null,
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
     lastSeenAt: typeof raw.lastSeenAt === 'string' ? raw.lastSeenAt : null,
@@ -227,13 +269,44 @@ function startEnrollment({ publicKeyJwk, label, userAgent, ip } = {}) {
 
   const store = load();
   const now = Date.now();
+  const fingerprint = fingerprintOf(jwk);
+
+  // The same install retrying (auto-enroll alarm, browser restart, a lost
+  // response) must not create a second pending row the admin has to wade
+  // through. Hand back the live request for this key instead.
+  const active = store.pending.find(
+    (p) =>
+      p.status === 'pending' &&
+      p.fingerprint === fingerprint &&
+      (Date.parse(p.expiresAt) || 0) > now
+  );
+  if (active) {
+    return {
+      ok: true,
+      requestId: active.requestId,
+      code: active.code,
+      expiresAt: active.expiresAt,
+      reused: true,
+    };
+  }
+
+  // The key is already trusted and only the local deviceId was lost (storage
+  // cleared, profile exported without chrome.storage). Recover instead of
+  // asking for approval again.
+  const approved = store.devices.find(
+    (d) => !d.revokedAt && d.fingerprint === fingerprint
+  );
+  if (approved) {
+    return { ok: true, alreadyApproved: true, deviceId: approved.deviceId };
+  }
+
   const createdAt = new Date(now).toISOString();
   const requestId = crypto.randomBytes(32).toString('hex');
   const entry = {
     requestId,
     code: makeCode(),
     publicKeyJwk: jwk,
-    fingerprint: fingerprintOf(jwk),
+    fingerprint,
     label: normalizeLabel(label),
     userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 300) : null,
     ip: typeof ip === 'string' ? ip.slice(0, 64) : null,
@@ -280,7 +353,7 @@ function statusOf(requestId) {
   };
 }
 
-function approve(requestId, { label, employeeEmail } = {}) {
+function approve(requestId, { label } = {}) {
   const store = load();
   const entry = findPending(store, requestId);
   if (!entry) return { ok: false, code: 'NOT_FOUND' };
@@ -301,10 +374,7 @@ function approve(requestId, { label, employeeEmail } = {}) {
     publicKeyJwk: entry.publicKeyJwk,
     fingerprint: entry.fingerprint,
     label: normalizeLabel(label) || entry.label,
-    employeeEmail:
-      typeof employeeEmail === 'string' && employeeEmail.trim()
-        ? employeeEmail.trim().toLowerCase()
-        : null,
+    identities: {},
     code: entry.code,
     createdAt: now,
     lastSeenAt: null,
@@ -341,7 +411,7 @@ function listDevices() {
       deviceId: d.deviceId,
       label: d.label,
       fingerprint: d.fingerprint,
-      employeeEmail: d.employeeEmail,
+      identities: d.identities || {},
       createdAt: d.createdAt,
       lastSeenAt: d.lastSeenAt,
       ip: d.ip,
@@ -357,6 +427,41 @@ function revoke(deviceId) {
     save(store);
   }
   return { ok: true, deviceId };
+}
+
+/**
+ * Record the portal sign-in currently active on this device. A PC is never
+ * bound to an employee: whoever is signed in to rtelogs/zms on that machine is
+ * the actor, and this is how the server learns who that is. The latest
+ * identity per portal is kept on the device; the full history is appended to
+ * device-activity.js by the callers.
+ */
+function recordIdentity(deviceId, { portal, email, name, ip } = {}) {
+  const p = String(portal || '').trim().toLowerCase();
+  if (!PORTALS.includes(p)) return { ok: false, code: 'BAD_PORTAL' };
+  const mail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!mail || mail.length > 254 || !EMAIL_RE.test(mail)) {
+    return { ok: false, code: 'BAD_EMAIL' };
+  }
+
+  const store = load();
+  const device = store.devices.find((d) => d.deviceId === String(deviceId || ''));
+  if (!device || device.revokedAt) return { ok: false, code: 'NOT_FOUND' };
+
+  const now = new Date().toISOString();
+  device.identities = device.identities || {};
+  device.identities[p] = {
+    email: mail,
+    name:
+      typeof name === 'string' && name.trim() && name.trim().length <= 120
+        ? name.trim()
+        : null,
+    at: now,
+  };
+  if (typeof ip === 'string' && ip) device.ip = ip.slice(0, 64);
+  device.lastSeenAt = now;
+  save(store);
+  return { ok: true, portal: p, identity: device.identities[p] };
 }
 
 function touch(deviceId, { ip } = {}) {
@@ -385,6 +490,7 @@ module.exports = {
   statusOf,
   approve,
   deny,
+  recordIdentity,
   getDevice,
   listDevices,
   revoke,

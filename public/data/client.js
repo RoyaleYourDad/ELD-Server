@@ -243,6 +243,13 @@ const devices = {
       method: 'POST',
       body: { requestId, ...(body || {}) },
     }),
+  /** Approve many pending requests in one call (mass rollout). */
+  approveBulk: (requestIds, opts) =>
+    request('/admin/enroll/approve-bulk', {
+      ...opts,
+      method: 'POST',
+      body: { requestIds },
+    }),
   /** Deny one pending request without creating a device. */
   deny: (requestId, opts) =>
     request('/admin/enroll/deny', {
@@ -252,6 +259,9 @@ const devices = {
     }),
   /** Approved devices; the server answers with a bare array. */
   list: (opts) => request('/admin/devices', opts),
+  /** Per-PC sign-in timeline and activity (who was here, what they did). */
+  activity: (deviceId, opts) =>
+    request(`/admin/devices/${encodeURIComponent(deviceId)}/activity`, opts),
   /** Kill switch: a revoked device can no longer read or write. */
   revoke: (deviceId, opts) =>
     request('/admin/devices/revoke', {

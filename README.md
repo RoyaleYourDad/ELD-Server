@@ -22,7 +22,7 @@ is public.
 | Trucks Guard | Which accounts are managers (and so keep fleet controls) |
 | Copy Info | Templates, dropdown buttons and the main template |
 | Driver index | One crawler builds it; every client downloads it |
-| Location Review | Per-employee check marks, synced across devices |
+| Location Review | Per-portal-account check marks, synced across devices; the server also keeps a per-PC history of who was signed in and what they did |
 | Operations | Audit log, backups, config history, metrics, guard alerts |
 
 Two things worth stating plainly up front:
@@ -48,12 +48,22 @@ npm start
 
 Then:
 
-1. Open <http://localhost:8787/> and set the admin password (minimum 12 characters).
-2. In the extension, open the hub, click **Enroll this device**, and read out the
-   code.
-3. In the console: **System → Devices**, find the code, approve it, and optionally
-   bind it to an employee for Location Review.
-4. Repeat for each install. Revoke a device at any time from the same screen.
+1. Open <http://localhost:8787/> on the machine running the server and set the admin
+   password (minimum 12 characters).
+2. Install the extension. It sends an enrollment request automatically on first
+   run and on every browser start; the hub shows the request code.
+3. In the console: **System → Devices**, approve the request — or select several
+   and use **Approve selected** for a mass rollout. A PC is never bound to an
+   employee: whoever is signed in to Rtelogs/ZMS on that machine is the actor,
+   and the device's **History** shows who was signed in hour by hour and what
+   they did.
+4. The extension retries every 30 minutes if the server was unreachable. Revoke a
+   device at any time from the same screen.
+
+The extension's shipped default is `http://admin.eld-tools.com:8787`. Point that name
+at the server machine in your DNS (or a hosts file), or change the address in the
+hub's server settings to the machine's IP. `admin.eld-tools.com` is allowed as a Host
+header by default; any other domain must be listed in `ELD_ALLOWED_HOSTS`.
 
 `npm start` runs `scripts/free-port.mjs` first, which stops a previous copy of this
 server if it still holds the port. Set `PORT` to use a different one.
@@ -73,6 +83,8 @@ server if it still holds the port. Set `PORT` to use a different one.
 | `ELD_ALERT_SECRET` | — | Shared secret for Trucks Guard alert posts |
 | `ELD_REQUIRE_DEVICE` | `1` | `0` disables device enforcement in development only (`NODE_ENV !== production`) |
 | `ELD_ALLOW_LEGACY_CLIENTS` | off | Temporarily accept unsigned legacy clients during migration |
+| `ELD_ENROLL_TTL_MINUTES` | `1440` | How long a pending request stays approvable (1 minute–7 days) |
+| `ELD_ENROLL_MAX_PENDING` | `256` | Pending requests kept before the oldest is evicted (8–2048) |
 
 `ELD_HANDOFF_TRUST=1` skips probing a handed-off token before storing it — only use it
 with a token you control.
@@ -85,7 +97,9 @@ with a token you control.
 | --- | --- |
 | `/api/enroll/start`, `/api/enroll/status` | Public, rate limited; the extension holds the `requestId` |
 | `/api/config`, `/api/employees`, `/api/managers`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Approved device signature, or admin session |
-| `/api/lr/marks` (GET/PUT) | Approved device, bound to one employee by the admin; `?as=` for the admin console |
+| `/api/lr/marks` (GET/PUT) | Approved device signature + the signed-in portal account (`x-lr-email`, `x-lr-source`); `?as=` for the admin console |
+| `/api/device/identity` | Approved device signature; reports which portal account is signed in on that PC |
+| `/api/admin/devices/:id/activity` | Admin session; per-PC sign-in timeline and activity |
 | `/api/registry/handoff`, `/api/trucks-guard/alerts` | Approved device, plus the configured secret |
 | Config writes, imports, backups, restore, index rebuild | Admin session, or an approved device |
 | Admin console (`/ui/`) | Admin session |
@@ -129,9 +143,10 @@ src/core/              Domain modules
   validate.js          All input validation
   admin-store.js       Admin password, sessions, lockout
   device-store.js      Enrollment requests + approved device public keys
+  device-activity.js   Per-PC sign-in timeline and activity log
   request-signature.js Canonical string, ECDSA verify, nonce cache
   registry-store.js    Handed-off bearer tokens, masked on read
-  marks-store.js       Location Review marks per employee
+  marks-store.js       Location Review marks per portal account
   index-crawler.js     Builds the driver index from the ELD API
   alerts-store.js      Trucks Guard alert log
   audit-store.js       Append-only audit trail

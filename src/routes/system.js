@@ -48,7 +48,9 @@ router.get('/api/system/info', (req, res) => {
   res.json({
     version: SERVER_VERSION,
     legacyClients: process.env.ELD_ALLOW_LEGACY_CLIENTS === '1',
-    deviceRequired: process.env.ELD_REQUIRE_DEVICE === '1',
+    // Enforcement is ON unless explicitly disabled, so "=== '1'" would report
+    // false on a default install. Report the effective default instead.
+    deviceRequired: process.env.ELD_REQUIRE_DEVICE !== '0',
   });
 });
 

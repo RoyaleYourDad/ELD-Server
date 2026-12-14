@@ -915,6 +915,7 @@ const actions = {
     loadDevices: () => load('devices'),
     loadPendingEnrollments: () => load('enrollPending'),
     approveEnrollment: (requestId, body) => api.devices.approve(requestId, body),
+    approveEnrollments: (requestIds) => api.devices.approveBulk(requestIds),
     denyEnrollment: (requestId) => api.devices.deny(requestId),
     revokeDevice: (deviceId) => api.devices.revoke(deviceId),
   },

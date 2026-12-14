@@ -60,7 +60,6 @@ function attachDevice(req, device) {
     deviceId: device.deviceId,
     label: device.label || null,
     fingerprint: device.fingerprint || null,
-    employeeEmail: device.employeeEmail || null,
   };
 }
 

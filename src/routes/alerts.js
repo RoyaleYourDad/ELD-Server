@@ -19,6 +19,8 @@ const crypto = require('crypto');
 const express = require('express');
 const bus = require('../core/events');
 const alertsStore = require('../core/alerts-store');
+const deviceStore = require('../core/device-store');
+const activity = require('../core/device-activity');
 const metrics = require('../core/metrics');
 const { requireDeviceOrLegacy, bodyVerify, bodyGuard } = require('../middleware/device-auth');
 const { audit, requireServerAdminApi } = require('../spine');
@@ -135,6 +137,18 @@ router.post('/api/trucks-guard/alerts', requireDeviceOrLegacy, tgBodyParser, (re
   // Never echo anything back.
   res.json({ ok: true });
   audit(req, { action: 'guard.alert', target: company || email || 'trucks-guard', summary: { reason } });
+  if (req.device) {
+    // The alert carries the portal account that was signed in when the guarded
+    // action was attempted: fold it into the device's identity timeline too.
+    deviceStore.recordIdentity(req.device.deviceId, { portal: 'rtelogs', email, ip });
+    activity.append({
+      deviceId: req.device.deviceId,
+      kind: 'alert',
+      portal: 'rtelogs',
+      email,
+      detail: { reason, company: company || null },
+    });
+  }
   try {
     bus.emit('guard.alert', { email, reason, company });
   } catch {}

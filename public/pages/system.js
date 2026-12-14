@@ -13,7 +13,6 @@ import {
   badge,
   field,
   input,
-  select,
   emptyState,
   errorState,
   skeleton,
@@ -1120,17 +1119,36 @@ export default {
       const intro = el('div', { class: 'sys-device-note' },
         el('div', { text: 'Device approval and access', class: 'sys-device-note-title' }),
         el('div', {
-          text: 'A device is a browser profile someone uses with the ELD extension. Approving one lets it read and write the marks of the employee it is bound to. '
+          text: 'A device is a browser profile someone uses with the ELD extension. Approving one lets it read and write shared data as whoever is signed in to the portal on that machine — a PC is never bound to an employee. '
+            + 'The server keeps a per-PC history: who was signed in (email, name, Rtelogs/ZMS) hour by hour, and what that account did. '
             + 'Revoking is the kill switch: that device immediately loses access, and you can approve it again later.',
         }),
       );
 
       const pendingCount = el('span', { class: 'sys-device-count' });
       const pendingHost = el('div', { class: 'sys-device-pending' });
+      const selectedRequests = new Set();
+
+      const selectAllBtn = el('button', {
+        type: 'button',
+        class: 'ui-btn ui-btn--ghost',
+        text: 'Select all',
+      });
+      const approveSelectedBtn = el('button', {
+        type: 'button',
+        class: 'ui-btn ui-btn--primary',
+        text: 'Approve selected',
+        disabled: true,
+      });
+      const pendingTools = el('div', { class: 'sys-device-tools' },
+        selectAllBtn,
+        approveSelectedBtn,
+      );
       const pendingSection = el('div', {},
         el('div', { class: 'sys-device-heading' },
           el('span', { text: 'Pending enrollments' }),
           pendingCount,
+          pendingTools,
         ),
         pendingHost,
       );
@@ -1141,23 +1159,24 @@ export default {
         columns: [
           { key: 'label', label: 'Label', width: 180, align: 'left', kind: 'text' },
           {
-            key: 'employeeEmail', label: 'Employee', width: 200, align: 'left', kind: 'mono',
-            render: (v) => (v ? mono(v) : el('span', { class: 'ui-muted', text: 'not bound' })),
+            key: 'identities', label: 'Signed in', width: 260, align: 'left', kind: 'mono',
+            render: (v) => identitiesCell(v),
           },
           { key: 'fingerprint', label: 'Fingerprint', width: 150, align: 'left', kind: 'mono' },
           { key: 'createdAt', label: 'Created', width: 160, align: 'left', kind: 'mono', render: (v) => timeCell(v) },
           { key: 'lastSeenAt', label: 'Last seen', width: 160, align: 'left', kind: 'mono', render: (v) => timeCell(v) },
           { key: 'ip', label: 'IP', width: 120, align: 'left', kind: 'mono' },
-          { key: '__actions', label: '\u22ef', width: 90, align: 'right', kind: 'actions' },
+          { key: '__actions', label: '\u22ef', width: 140, align: 'right', kind: 'actions' },
         ],
         rows: [],
         loading: 'first',
         rowActions: [
+          { label: 'History', onClick: (row) => deviceHistory(row) },
           { label: 'Revoke', danger: true, onClick: (row) => revokeDevice(row) },
         ],
         emptyState: {
           title: 'No approved devices.',
-          hint: 'Approve a pending request above to let an extension install read and write marks.',
+          hint: 'Approve a pending request above to let an extension install read and write shared data.',
         },
       });
 
@@ -1171,9 +1190,38 @@ export default {
       const loadPending = () => store.actions.system.loadPendingEnrollments().catch(() => {});
       const loadDevices = () => store.actions.system.loadDevices().catch(() => {});
 
+      selectAllBtn.addEventListener('click', () => {
+        if (currentPending.length && selectedRequests.size === currentPending.length) {
+          selectedRequests.clear();
+        } else {
+          for (const pending of currentPending) selectedRequests.add(pending.requestId);
+        }
+        renderPending(currentPending, null, true, false);
+      });
+      approveSelectedBtn.addEventListener('click', () => {
+        void bulkApprove([...selectedRequests]);
+      });
+
+      let currentPending = [];
+
+      function syncPendingTools() {
+        const live = new Set(currentPending.map((item) => item.requestId));
+        for (const id of [...selectedRequests]) {
+          if (!live.has(id)) selectedRequests.delete(id);
+        }
+        const total = currentPending.length;
+        const count = selectedRequests.size;
+        approveSelectedBtn.disabled = count === 0;
+        approveSelectedBtn.textContent = count ? `Approve selected (${count})` : 'Approve selected';
+        selectAllBtn.disabled = total === 0;
+        selectAllBtn.textContent = total > 0 && count === total ? 'Clear selection' : 'Select all';
+      }
+
       function renderPending(items, error, loaded, loading) {
+        currentPending = Array.isArray(items) ? items : [];
         pendingHost.replaceChildren();
-        pendingCount.textContent = items.length ? String(items.length) : '';
+        pendingCount.textContent = currentPending.length ? String(currentPending.length) : '';
+        syncPendingTools();
         if (error) {
           pendingHost.appendChild(errorState({ message: error.message, retry: () => loadPending() }));
           return;
@@ -1230,7 +1278,20 @@ export default {
           ? el('div', { class: 'sys-device-agent', text: pending.userAgent, title: pending.userAgent })
           : null;
 
+        const check = el('input', {
+          type: 'checkbox',
+          class: 'sys-device-check',
+          attrs: { 'aria-label': `Select ${pending.label || pending.code || 'device'}` },
+        });
+        check.checked = selectedRequests.has(pending.requestId);
+        check.addEventListener('change', () => {
+          if (check.checked) selectedRequests.add(pending.requestId);
+          else selectedRequests.delete(pending.requestId);
+          syncPendingTools();
+        });
+
         return el('div', { class: 'sys-device-card', dataset: { requestId: pending.requestId || '' } },
+          check,
           el('div', { class: 'sys-device-card-main' }, code, label, meta, deviceName),
           el('div', { class: 'sys-device-actions' }, approveBtn, denyBtn),
         );
@@ -1244,21 +1305,7 @@ export default {
       }
 
       async function approvePending(pending) {
-        try {
-          await store.actions.config.loadEmployees();
-        } catch {
-          /* the employee list is optional; approval can proceed unbound */
-        }
-        const employees = Array.isArray(store.state.config.employees) ? store.state.config.employees : [];
-        const options = [{ value: '', label: 'Don\u2019t bind to an employee' }];
-        for (const employee of employees) {
-          if (!employee || !employee.email) continue;
-          const name = employee.name || employee.email;
-          options.push({ value: employee.email, label: `${name} \u2014 ${employee.email}` });
-        }
-
         const labelInput = input({ type: 'text', maxLength: 80, value: pending.label || '' });
-        const employeeSelect = select({ options });
         const body = el('div', { class: 'ui-stack' },
           el('div', { class: 'sys-device-approve-summary' },
             el('span', { class: 'sys-device-meta-label', text: 'Code' }),
@@ -1270,11 +1317,6 @@ export default {
             label: 'Device label',
             input: labelInput,
             hint: 'Shown in the approved list. Leave blank to use the label the device sent.',
-          }),
-          field({
-            label: 'Bind to employee (optional)',
-            input: employeeSelect,
-            hint: 'An approved device can read and write this employee\u2019s marks. You can leave it unbound and approve later.',
           }),
         );
 
@@ -1299,7 +1341,6 @@ export default {
           try {
             const res = await store.actions.system.approveEnrollment(pending.requestId, {
               label: labelInput.value.trim() || undefined,
-              employeeEmail: employeeSelect.value || undefined,
             });
             modal.setBusy(false);
             modal.close();
@@ -1332,6 +1373,213 @@ export default {
         } catch (err) {
           toast(err && err.message ? err.message : 'Could not deny the request.', { kind: 'danger' });
         }
+      }
+
+      async function bulkApprove(ids) {
+        const unique = [...new Set(ids.filter(Boolean))];
+        if (!unique.length) return;
+
+        const ok = await createConfirm({
+          title: `Approve ${unique.length} device${unique.length === 1 ? '' : 's'}?`,
+          message: 'They can read and write shared data immediately. A PC is never bound to an employee: '
+            + 'whoever is signed in to the portal on each machine is the actor, and History shows who that was and what they did.',
+          confirmLabel: unique.length === 1 ? 'Approve' : `Approve ${unique.length}`,
+        });
+        if (!ok) return;
+
+        approveSelectedBtn.disabled = true;
+        try {
+          const res = await store.actions.system.approveEnrollments(unique);
+          const approvedList = res && Array.isArray(res.approved) ? res.approved : [];
+          const approved = approvedList.length;
+          const failed = res && Array.isArray(res.failed) ? res.failed : [];
+          const approvedIds = new Set(approvedList.map((item) => item.requestId));
+          selectedRequests.clear();
+          if (approvedIds.size) {
+            currentPending = currentPending.filter((item) => !approvedIds.has(item.requestId));
+            renderPending(currentPending, null, true, false);
+          }
+          if (failed.length) {
+            toast(
+              `Approved ${approved}; ${failed.length} could not be approved (expired or already handled).`,
+              { kind: 'warning' },
+            );
+          } else {
+            toast(`Approved ${approved} device${approved === 1 ? '' : 's'}.`, { kind: 'success' });
+          }
+          loadPending();
+          loadDevices();
+        } catch (err) {
+          toast(err && err.message ? err.message : 'Could not approve the devices.', { kind: 'danger' });
+          syncPendingTools();
+        }
+      }
+
+      /* ------------------------------------------------ device history */
+
+      const PORTAL_LABELS = { rtelogs: 'Rtelogs', zms: 'ZMS' };
+
+      /** "Signed in" cell: the latest portal account per product, newest first. */
+      function identitiesCell(raw) {
+        const identities = raw && typeof raw === 'object' ? raw : {};
+        const parts = [];
+        for (const portal of ['rtelogs', 'zms']) {
+          const identity = identities[portal];
+          if (!identity || !identity.email) continue;
+          const who = identity.name || identity.email;
+          const when = identity.at ? ` (${relCell(identity.at)})` : '';
+          parts.push(`${who} · ${PORTAL_LABELS[portal]}${when}`);
+        }
+        if (!parts.length) return el('span', { class: 'ui-muted', text: 'no sign-in seen yet' });
+        return el('span', { class: 'sys-device-identities', text: parts.join(' · ') });
+      }
+
+      /**
+       * Presence grid: one row per hour (newest first) with the portal
+       * accounts that were signed in during it. Built from the identity
+       * entries — a sign-in lasts until the next sign-in on the same portal.
+       */
+      function presenceByHour(entries, hours = 48) {
+        const now = Date.now();
+        const intervals = [];
+        const byPortal = new Map();
+        for (const entry of entries) {
+          if (!entry || entry.kind !== 'identity' || !entry.portal || !entry.at) continue;
+          if (!byPortal.has(entry.portal)) byPortal.set(entry.portal, []);
+          byPortal.get(entry.portal).push(entry);
+        }
+        for (const [portal, list] of byPortal) {
+          list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+          for (let i = 0; i < list.length; i += 1) {
+            const start = Date.parse(list[i].at);
+            const end = i + 1 < list.length ? Date.parse(list[i + 1].at) : now;
+            intervals.push({
+              portal,
+              email: list[i].email,
+              name: list[i].name,
+              start,
+              end: Math.min(Number.isFinite(end) ? end : now, now),
+            });
+          }
+        }
+
+        const HOUR = 60 * 60 * 1000;
+        const currentHour = Math.floor(now / HOUR) * HOUR;
+        const rows = [];
+        for (let h = 0; h < hours; h += 1) {
+          const hourStart = currentHour - h * HOUR;
+          const hourEnd = hourStart + HOUR;
+          const seen = new Set();
+          const present = [];
+          for (const interval of intervals) {
+            if (interval.start >= hourEnd || interval.end <= hourStart) continue;
+            const key = `${interval.portal}\u0000${interval.email}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            present.push(interval);
+          }
+          if (present.length) rows.push({ hourStart, present });
+        }
+        return rows;
+      }
+
+      function hourLabel(hourStart) {
+        const from = new Date(hourStart);
+        const to = new Date(hourStart + 60 * 60 * 1000);
+        const day = from.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        const fmt = (d) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+        return `${day} · ${fmt(from)} – ${fmt(to)}`;
+      }
+
+      function entryLine(entry) {
+        const who = entry.name || entry.email || 'unknown account';
+        const portal = entry.portal ? PORTAL_LABELS[entry.portal] || entry.portal : '';
+        const at = relCell(entry.at);
+        switch (entry.kind) {
+          case 'identity':
+            return `${who} signed in to ${portal || 'a portal'} (${at})`;
+          case 'marks': {
+            const count = entry.detail && Number.isFinite(entry.detail.markCount)
+              ? entry.detail.markCount
+              : null;
+            return `${who} saved Location Review marks${count != null ? ` (${count})` : ''} on ${portal} (${at})`;
+          }
+          case 'handoff':
+            return `${who} handed off the Rtelogs sign-in for the driver index (${at})`;
+          case 'alert': {
+            const reason = entry.detail && entry.detail.reason ? `: ${entry.detail.reason}` : '';
+            return `Trucks Guard alert by ${who}${reason} (${at})`;
+          }
+          default:
+            return `${who} — ${entry.kind} (${at})`;
+        }
+      }
+
+      async function deviceHistory(row) {
+        const deviceId = String(row.deviceId || '');
+        const name = row.label || deviceId;
+
+        const body = el('div', { class: 'ui-stack' },
+          el('div', { class: 'sys-device-history', attrs: { role: 'log' } },
+            el('div', { class: 'sys-device-history-loading', text: 'Loading history…' }),
+          ),
+        );
+        const modal = createModal({
+          title: `PC history — ${name}`,
+          description: 'Who was signed in to this PC (Rtelogs / ZMS), hour by hour, and what that account did. '
+            + 'A PC is never bound to an employee; the signed-in portal account is the actor.',
+          variant: 'form',
+          body,
+          actions: [
+            { label: 'Close', variant: 'secondary', onClick: () => modal.close() },
+          ],
+        });
+        modal.open();
+
+        let entries = [];
+        try {
+          const res = await api.devices.activity(deviceId, { limit: 1000 });
+          entries = res && Array.isArray(res.entries) ? res.entries : [];
+        } catch (err) {
+          body.firstChild.replaceChildren(
+            el('div', { class: 'ui-muted', text: (err && err.message) || 'Could not load the history.' }),
+          );
+          return;
+        }
+
+        const host = body.firstChild;
+        host.replaceChildren();
+
+        if (!entries.length) {
+          host.appendChild(el('div', {
+            class: 'ui-muted',
+            text: 'Nothing recorded yet. The extension reports the signed-in portal account on use and every hour.',
+          }));
+          return;
+        }
+
+        const presence = presenceByHour(entries);
+        if (presence.length) {
+          host.appendChild(el('div', { class: 'sys-device-history-heading', text: 'Who was here' }));
+          const presenceWrap = el('div', { class: 'sys-device-history-presence' });
+          for (const hour of presence) {
+            const who = hour.present
+              .map((p) => `${p.name || p.email} · ${PORTAL_LABELS[p.portal] || p.portal}`)
+              .join('  ·  ');
+            presenceWrap.appendChild(el('div', { class: 'sys-device-history-hour' },
+              el('span', { class: 'sys-device-history-when', text: hourLabel(hour.hourStart) }),
+              el('span', { class: 'sys-device-history-who', text: who }),
+            ));
+          }
+          host.appendChild(presenceWrap);
+        }
+
+        host.appendChild(el('div', { class: 'sys-device-history-heading', text: 'What they did' }));
+        const feed = el('div', { class: 'sys-device-history-feed' });
+        for (const entry of entries.slice(0, 200)) {
+          feed.appendChild(el('div', { class: 'sys-device-history-entry', text: entryLine(entry) }));
+        }
+        host.appendChild(feed);
       }
 
       async function revokeDevice(row) {

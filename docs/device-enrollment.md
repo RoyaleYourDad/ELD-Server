@@ -51,41 +51,61 @@ loses them, which is acceptable because timestamps still bound replay.
 
 ## Enrollment flow
 
+The extension sends the request **automatically** on install, on browser
+startup and from a 30-minute alarm. Nothing is shown to the user except the
+request code; no click is required. A manual `Request approval now` button in
+the hub covers the case where the server was unreachable at install time.
+
 1. `POST /api/enroll/start` (no auth)
    body `{ publicKeyJwk, label }`
    -> `201 { requestId, code, expiresAt }`
    `requestId` is 32 random bytes hex, held by the extension only. `code` is 4
    groups of 4 base32 chars, shown to the user, and is what the admin matches.
+   The same public key re-posting while a request is live returns the existing
+   request (`reused: true`), so retries do not create duplicate rows. If the key
+   is already approved, the response is
+   `{ alreadyApproved: true, deviceId }` and the extension recovers the
+   device id without a new approval.
 
 2. Admin console `GET /api/admin/enroll/pending` (admin session)
    -> `[{ requestId, code, fingerprint, label, userAgent, ip, createdAt, expiresAt }]`
    `fingerprint` is the first 16 hex of sha256 over the JWK thumbprint.
 
 3. Admin console `POST /api/admin/enroll/approve` (admin session)
-   body `{ requestId, label?, employeeEmail? }`
+   body `{ requestId, label? }`
    -> `{ deviceId, code }`
-   `employeeEmail` binds the device to one employee for Location Review marks.
-   Must exist in the employee directory when provided.
+   No employee binding: who uses the PC is tracked per portal sign-in (see
+   "Identity and activity" below).
+
+   `POST /api/admin/enroll/approve-bulk` body `{ requestIds: [...] }`
+   -> `{ ok: true, approved: [{ requestId, deviceId }], failed: [{ requestId, code }] }`
+   Approves up to 500 pending requests in one call.
 
 4. `GET /api/enroll/status?requestId=...` (no auth, requestId is the secret)
    -> `{ status: "pending" | "approved" | "denied" | "expired", deviceId? }`
 
 5. Admin console `GET /api/admin/devices` -> approved devices with
-   `{ deviceId, label, fingerprint, employeeEmail, createdAt, lastSeenAt, ip }`.
+   `{ deviceId, label, fingerprint, identities, createdAt, lastSeenAt, ip }`
+   where `identities` is the last reported portal sign-in per product.
 
 6. Admin console `POST /api/admin/devices/revoke` body `{ deviceId }`.
 
 Also `POST /api/admin/enroll/deny` body `{ requestId }`.
 
-Requests expire after 10 minutes. Pending requests are capped at 32; evict the
-oldest. Stored in `data/devices.json` (atomic tmp+rename, same as other
-stores), which holds only public keys.
+Also `GET /api/admin/devices/:deviceId/activity?limit=` (admin session) ->
+`{ ok, entries }`: the per-PC sign-in timeline and activity, newest first.
+
+Requests expire after 24 hours by default (`ELD_ENROLL_TTL_MINUTES`, 1 minute
+to 7 days) so a machine can be imaged on Friday and approved on Monday.
+Pending requests are capped at 256 (`ELD_ENROLL_MAX_PENDING`, 8 to 2048); the
+oldest is evicted. Stored in `data/devices.json` (atomic tmp+rename, same as
+other stores), which holds only public keys.
 
 ## Route policy
 
 `requireDevice` — device signature required, admin session also accepted:
 
-- `GET /api/lr/marks`, `PUT /api/lr/marks` (see marks binding below)
+- `GET /api/lr/marks`, `PUT /api/lr/marks` (identity: signed-in portal account)
 - `GET /api/config`, `/api/employees`, `/api/managers`, `/api/templates`,
   `/api/buttons`
 - `GET /api/drivers-index`, `GET /api/rtelogs-index/progress`
@@ -104,18 +124,34 @@ Admin routes (`/api/admin/*`, import, reset, backups, ops) keep the existing
 cookie auth; they must additionally accept a device signature so the extension's
 admin features work without a cookie. Implement as `requireAdminOrDevice`.
 
-## Marks binding
+## Identity and activity (no employee binding)
 
-`x-lr-email` stops being a credential.
+A PC is NEVER bound to an employee. The actor for everything a device does is
+whoever is signed in to the portal on that machine at that moment:
 
-- Device-signed request: the employee is `req.device.employeeEmail`. If that is
-  null, respond `403 { code: "NO_EMPLOYEE_BOUND" }`.
-- Admin-session request: the caller must pass `?as=<email>` and the email must
-  exist in the directory. Admin console already knows which employee it is
-  viewing, so it passes `as`.
+- The extension reads the signed-in account from the portal page (Rtelogs or
+  ZMS) and sends it per marks request as `x-lr-email` (+ `x-lr-source`), and
+  separately to `POST /api/device/identity` (device-signed) on identity change
+  and as an hourly heartbeat.
+- The server keeps the latest identity per portal on the device record
+  (`identities.rtelogs` / `identities.zms`: email, name, at) and appends every
+  report and every action to `data/device-activity.jsonl`
+  (`{ at, deviceId, kind, portal, email, name, detail }`).
+- `kind` is `identity` (sign-in seen), `marks` (Location Review push, with
+  mark count), `handoff` (Rtelogs token for the driver index) or `alert`
+  (Trucks Guard).
+- Marks buckets stay keyed by portal account (`<email>` / `zms:<email>`), so
+  marks follow the signed-in person, not the machine. Any account an approved
+  device reports gets a bucket, directory-linked or not; the directory only
+  adds the display name (unlinked buckets show as orphans in the console's
+  People page).
+- The email is read from the portal page, so it is identity-by-page, NOT a
+  credential: the device signature is what authenticates the request, and the
+  activity log is what makes misuse attributable afterwards.
 
-`PUT` keeps optimistic concurrency on `baseRevision`. A device may only write
-its own bound employee's bucket; an admin may write any.
+Console: **System → Devices** shows the latest sign-in per portal in the
+"Signed in" column and a **History** action with the per-hour presence grid
+("this hour this person was here") and the raw activity feed.
 
 ## Body parsing
 
@@ -136,13 +172,22 @@ existing deployment can migrate one device at a time. Default off.
 
 ## Extension behaviour
 
-- On first use, no keypair: show "Enroll this device" with the code and a
-  waiting state. All sensitive features are disabled until approved.
+- On install/startup the background worker calls `autoEnroll()`: it generates
+  the keypair, posts `/api/enroll/start` and shows the code in the hub, with no
+  click. It retries at most every 10 minutes and stops permanently for an
+  admin denial or a revocation until the user explicitly re-enrolls.
+- If no server origin has been saved, `autoEnroll()` first probes
+  `GET /api/health` on the built-in default and only enrolls when a config
+  server answers. An install with no server never posts its public key to a
+  random host.
+- The hub displays the pending code and a waiting state. All sensitive features
+  are disabled until approved.
 - On `401 ENROLL_REQUIRED`, clear cached state and show the enrollment prompt.
 - Every API call goes through one helper that signs; nothing calls `fetch`
   against the server origin directly.
 - Store `deviceId` in `chrome.storage.local`; if the keypair is gone (profile
-  reset), re-enroll rather than fail silently.
+  reset), re-enroll rather than fail silently. If only `deviceId` was lost, the
+  server returns the existing `deviceId` for the same public key.
 
 ## Console behaviour
 

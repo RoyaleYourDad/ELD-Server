@@ -1,10 +1,10 @@
 'use strict';
 
-// Location Review checked marks, held per employee, plus the admin forensics
-// and gardening surface. Previously split between server.js and
+// Location Review checked marks, held per portal account, plus the admin
+// forensics and gardening surface. Previously split between server.js and
 // routes/marks-extra.js; one router now owns the whole /api/lr/marks tree.
 //
-// OPEN (identity-scoped by the x-lr-email header, rate limited):
+// OPEN (identity-scoped, rate limited, device-signed or legacy):
 //   GET  /api/lr/marks
 //   PUT  /api/lr/marks
 //
@@ -22,18 +22,20 @@
 //   POST   /api/lr/marks/prune-drivers
 //   DELETE /api/lr/marks/:email
 //
-// KNOWN EXPOSURE (open endpoints, no auth by design so the extension works
-// with zero login): identity for GET/PUT /api/lr/marks is the `x-lr-email`
-// request header, which is UNVERIFIED. Anyone who knows a directory email can
-// read and overwrite that employee's marks. The routes are rate limited per IP,
-// and the directory may legitimately contain many emails, but this is
-// identity-by-assertion, not authentication.
+// IDENTITY MODEL: a PC is never bound to an employee. The actor for marks is
+// whoever is signed in to the portal on that machine, reported per request as
+// x-lr-email (+ x-lr-source for the product). The email is read from the
+// portal page by the approved device, so it is identity-by-page, not a
+// credential — the device signature is what authenticates the request, and the
+// per-device history of who was present and what they did lives in
+// device-activity.js.
 
 const express = require('express');
 const bus = require('../core/events');
 const store = require('../core/store');
 const marks = require('../core/marks-store');
 const registry = require('../core/registry-store');
+const activity = require('../core/device-activity');
 const metrics = require('../core/metrics');
 const { createRateLimiter } = require('../core/rate-limit');
 const { requireDeviceOrLegacy, jsonBody } = require('../middleware/device-auth');
@@ -71,21 +73,25 @@ function lrSourceOf(req) {
   return typeof raw === 'string' && raw.trim().toLowerCase() === 'zms' ? 'zms' : 'rtelogs';
 }
 
-// Identity for the marks endpoints. A signed device is bound to one employee;
-// an admin session names the employee with ?as=. x-lr-email survives only as
-// the legacy fallback behind ELD_ALLOW_LEGACY_CLIENTS.
+// Identity for the marks endpoints. A PC is NEVER bound to an employee: the
+// actor is whoever is signed in to the portal on that machine, which the
+// extension reports per request as x-lr-email (+ x-lr-source for the product).
+// An admin session names the employee with ?as=. The email is read from the
+// portal page, so it is identity-by-page, not a credential — the device
+// signature is what authenticates the request.
 function bindingOf(req) {
   if (req.device) {
-    if (!req.device.employeeEmail) {
+    const email = lrEmailOf(req);
+    if (!email) {
       return {
         error: {
-          status: 403,
-          code: 'NO_EMPLOYEE_BOUND',
-          message: 'This device is not bound to an employee.',
+          status: 400,
+          code: 'IDENTITY_REQUIRED',
+          message: 'Signed marks requests must carry the signed-in portal account in x-lr-email.',
         },
       };
     }
-    return { email: req.device.employeeEmail };
+    return { email };
   }
 
   if (isAdminAuthed(req)) {
@@ -197,16 +203,9 @@ router.get('/api/lr/marks', requireDeviceOrLegacy, (req, res) => {
   }
   const email = binding.email;
   const source = lrSourceOf(req);
-  const employee = linkedEmployee(email, source);
-  if (!employee) {
-    return res.status(404).json({
-      ok: false,
-      error:
-        source === 'zms'
-          ? 'Unknown employee for ZMS: no employee has this address as its ZMS email.'
-          : 'Unknown or unlinked employee.',
-    });
-  }
+  // Buckets exist for any portal account an approved device reports, linked to
+  // the directory or not — the actor is the signed-in user, and the per-device
+  // activity log is what makes that attributable.
 
   const bucketKey = marks.bucketKeyFor(email, source);
   const bucket = marks.getBucket(bucketKey);
@@ -253,16 +252,9 @@ router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res
   }
   const email = binding.email;
   const source = lrSourceOf(req);
-  const employee = linkedEmployee(email, source);
-  if (!employee) {
-    return res.status(404).json({
-      ok: false,
-      error:
-        source === 'zms'
-          ? 'Unknown employee for ZMS: no employee has this address as its ZMS email.'
-          : 'Unknown or unlinked employee.',
-    });
-  }
+  // Same rule as the GET: any portal account an approved device reports gets a
+  // bucket, linked or not. The signed-in account is the actor; the directory
+  // only adds the display name.
   const bucketKey = marks.bucketKeyFor(email, source);
 
   const body = req.body || {};
@@ -324,6 +316,15 @@ router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res
 
   res.json({ ok: true, revision: result.revision, updatedAt: result.updatedAt });
   audit(req, { action: 'marks.push', target: email, summary: { markCount: result.markCount }, revision: result.revision });
+  if (req.device) {
+    activity.append({
+      deviceId: req.device.deviceId,
+      kind: 'marks',
+      portal: source,
+      email,
+      detail: { markCount: result.markCount, revision: result.revision },
+    });
+  }
   try {
     bus.emit('marks.pushed', { email, revision: result.revision, markCount: result.markCount, delta });
   } catch {}

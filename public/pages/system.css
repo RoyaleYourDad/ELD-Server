@@ -414,12 +414,34 @@
 
 .sys-device-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
   font-size: var(--fs-1);
   font-weight: var(--fw-medium);
   color: var(--c-text-2);
+}
+
+.sys-device-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.sys-device-tools .ui-btn {
+  height: var(--h-control-sm);
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-1);
+}
+
+.sys-device-check {
+  flex: 0 0 auto;
+  width: var(--sp-4);
+  height: var(--sp-4);
+  margin: var(--sp-1) 0 0;
+  accent-color: var(--c-primary);
 }
 
 .sys-device-count {
@@ -525,6 +547,73 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+}
+
+.sys-device-identities {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.sys-device-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.sys-device-history-heading {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  color: var(--c-text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sys-device-history-presence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.sys-device-history-hour {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: baseline;
+  padding: var(--sp-1) var(--sp-2);
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-canvas);
+}
+
+.sys-device-history-when {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+  font-variant-numeric: var(--numeric);
+}
+
+.sys-device-history-who {
+  min-width: 0;
+  font-size: var(--fs-2);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.sys-device-history-feed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.sys-device-history-entry {
+  font-size: var(--fs-2);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
 }
 
 .sys-device-approve-summary {

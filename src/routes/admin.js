@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const bus = require('../core/events');
 const store = require('../core/store');
 const deviceStore = require('../core/device-store');
+const activity = require('../core/device-activity');
 const { requireAdminOrDevice, jsonBody } = require('../middleware/device-auth');
 const {
   ADMIN_COOKIE,
@@ -60,7 +61,9 @@ function loginMeta(req) {
   };
 }
 
-// The device's Location Review binding may be either directory address field.
+// The employee's Location Review identity may be either directory address
+// field. Marks attribution follows the portal sign-in, so this is used when a
+// PC reports who is signed in (name resolution), not for binding.
 function directoryHasEmail(email) {
   const employees = store.get().employees || [];
   return employees.some(
@@ -273,21 +276,7 @@ router.post('/api/admin/enroll/approve', requireServerAdminApi, ...jsonBody('64k
     return res.status(400).json({ ok: false, error: 'requestId is required.' });
   }
 
-  let employeeEmail = null;
-  if (body.employeeEmail !== undefined && body.employeeEmail !== null && body.employeeEmail !== '') {
-    if (typeof body.employeeEmail !== 'string') {
-      return res.status(400).json({ ok: false, error: 'employeeEmail must be a string.' });
-    }
-    employeeEmail = body.employeeEmail.trim().toLowerCase();
-    if (!employeeEmail || !directoryHasEmail(employeeEmail)) {
-      return res.status(404).json({ ok: false, error: 'employeeEmail is not in the employee directory.' });
-    }
-  }
-
-  const result = deviceStore.approve(requestId, {
-    label: body.label,
-    employeeEmail,
-  });
+  const result = deviceStore.approve(requestId, { label: body.label });
   if (!result.ok) {
     if (result.code === 'NOT_FOUND') {
       return res.status(404).json({ ok: false, error: 'Enrollment request not found.' });
@@ -303,6 +292,39 @@ router.post('/api/admin/enroll/approve', requireServerAdminApi, ...jsonBody('64k
 
   audit(req, { action: 'device.approve', target: result.deviceId });
   res.json({ deviceId: result.deviceId, code: result.code });
+});
+
+// Bulk approval is what makes a mass rollout tolerable: one click for every
+// pending machine. Who actually uses each PC is tracked per sign-in, not per
+// binding — see POST /api/device/identity and the per-device activity log.
+router.post('/api/admin/enroll/approve-bulk', requireServerAdminApi, ...jsonBody('256kb'), (req, res) => {
+  const raw = req.body && Array.isArray(req.body.requestIds) ? req.body.requestIds : null;
+  if (!raw) {
+    return res.status(400).json({ ok: false, error: 'requestIds must be an array.' });
+  }
+
+  const ids = [...new Set(
+    raw
+      .filter((value) => typeof value === 'string' && value.trim())
+      .map((value) => value.trim())
+  )].slice(0, 500);
+  if (!ids.length) {
+    return res.status(400).json({ ok: false, error: 'requestIds is empty.' });
+  }
+
+  const approved = [];
+  const failed = [];
+  for (const requestId of ids) {
+    const result = deviceStore.approve(requestId, {});
+    if (!result.ok) {
+      failed.push({ requestId, code: result.code || 'ERROR' });
+      continue;
+    }
+    approved.push({ requestId, deviceId: result.deviceId });
+    audit(req, { action: 'device.approve', target: result.deviceId });
+  }
+
+  res.json({ ok: true, approved, failed });
 });
 
 router.post('/api/admin/enroll/deny', requireServerAdminApi, ...jsonBody('64kb'), (req, res) => {
@@ -324,6 +346,18 @@ router.post('/api/admin/enroll/deny', requireServerAdminApi, ...jsonBody('64kb')
 
 router.get('/api/admin/devices', requireServerAdminApi, (req, res) => {
   res.json(deviceStore.listDevices());
+});
+
+// Who used this PC: the per-device sign-in timeline and activity log.
+router.get('/api/admin/devices/:deviceId/activity', requireServerAdminApi, (req, res) => {
+  const deviceId = typeof req.params.deviceId === 'string' ? req.params.deviceId.trim() : '';
+  const device = deviceStore.getDevice(deviceId);
+  if (!device || device.revokedAt) {
+    return res.status(404).json({ ok: false, error: 'Device not found or revoked.' });
+  }
+  const limitRaw = Number.parseInt(req.query.limit, 10);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 1000) : 400;
+  res.json({ ok: true, entries: activity.forDevice(deviceId, { limit }) });
 });
 
 router.post('/api/admin/devices/revoke', requireServerAdminApi, ...jsonBody('64kb'), (req, res) => {

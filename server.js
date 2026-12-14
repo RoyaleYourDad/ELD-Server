@@ -78,6 +78,9 @@ function hostAllowed(hostHeader) {
   const host = hostnameOf(hostHeader);
   if (!host) return false;
   if (host === 'localhost') return true;
+  // The extension's shipped default. A company points this name at whichever
+  // machine runs the server, so the Host header arrives as this domain.
+  if (host === 'admin.eld-tools.com') return true;
   if (ALLOWED_HOSTS.includes(host)) return true;
   const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(bare)) return true; // IPv4 literal
@@ -155,6 +158,7 @@ app.use((req, res, next) => {
 // define full paths are mounted at the root.
 
 app.use(require('./src/routes/enroll'));
+app.use(require('./src/routes/device-session'));
 app.use(require('./src/routes/admin'));
 app.use(require('./src/routes/employees'));
 app.use(require('./src/routes/managers'));

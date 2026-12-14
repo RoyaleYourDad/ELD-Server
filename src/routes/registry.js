@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const express = require('express');
 const bus = require('../core/events');
 const registry = require('../core/registry-store');
+const activity = require('../core/device-activity');
 const crawler = require('../core/index-crawler');
 const store = require('../core/store');
 const metrics = require('../core/metrics');
@@ -139,6 +140,15 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
     bus.emit('registry.handoff', { email, host, firstEver: !hadToken });
   } catch {}
   audit(req, { action: 'registry.handoff', target: email });
+  if (req.device) {
+    activity.append({
+      deviceId: req.device.deviceId,
+      kind: 'handoff',
+      portal: 'rtelogs',
+      email,
+      detail: { host: host || null },
+    });
+  }
 
   const gapClosed = !hadToken || firstTokenSeen === false;
   if (gapClosed) {

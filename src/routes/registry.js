@@ -96,11 +96,6 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
     return res.status(404).json({ ok: false, error: 'Unknown employee email.' });
   }
 
-  // Scope: the handoff carries the token of the account the device's portal
-  // page is signed in as. If this device already vouched a DIFFERENT Rtelogs
-  // account, refuse - a stale tab must not hand off someone else's token. A
-  // device that has never vouched an account may: the first handoff is how we
-  // learn who is signed in on that machine.
   const deviceRecord = req.device ? deviceStore.getDevice(req.device.deviceId) : null;
   const reported = deviceRecord && deviceRecord.identities && deviceRecord.identities.rtelogs;
   if (reported && String(reported.email || '').trim().toLowerCase() !== email) {
@@ -122,8 +117,6 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
   const hadToken = registry.hasAnyToken();
 
   registry.upsert({ email, token, host });
-  // The handoff is page-derived identity evidence, same as
-  // /api/device/identity: keep the device's Rtelogs account current.
   if (req.device) {
     deviceStore.recordIdentity(req.device.deviceId, { portal: 'rtelogs', email });
   }

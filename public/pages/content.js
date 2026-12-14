@@ -1,9 +1,3 @@
-/**
- * Content page — Templates (master/detail) and Buttons (drag-reorderable table).
- *
- * All network I/O goes through the store (never `fetch`). Writes use
- * `store.mutate` (optimistic where the IA allows it) or store actions.
- */
 import {
   createTable,
   createModal,
@@ -227,7 +221,6 @@ const emptyForm = () => ({ id: '', name: '', description: '', body: '', enabled:
 const ARRAY_VAR_SET = new Set(ARRAY_VARS);
 const DEFAULT_LITERAL = 'N/A';
 
-/** Text inserted for a variable chip. Arrays expand to a ready-to-edit loop. */
 function insertionFor(path, indent) {
   if (ARRAY_VAR_SET.has(path)) {
     return `{{#each ${path}}}\n${indent}  {{this.field}}\n${indent}{{/each}}`;
@@ -235,7 +228,6 @@ function insertionFor(path, indent) {
   return `{{${path} | default:"${DEFAULT_LITERAL}"}}`;
 }
 
-/** Leading whitespace of the line the caret sits on, for aligned inserts. */
 function lineIndentBefore(text, position) {
   const lineStart = text.lastIndexOf('\n', Math.max(0, position - 1)) + 1;
   const match = /^[ \t]*/.exec(text.slice(lineStart, position));
@@ -244,8 +236,6 @@ function lineIndentBefore(text, position) {
 
 
 function wireButton(b) {
-  // The canonical runtime name is 'dom-copy'; older configs may say
-  // 'dom-selector'. Normalize on read so both round-trip through this UI.
   const isDom = b.actionType === 'dom-copy' || b.actionType === 'dom-selector';
   return {
     id: b.id,
@@ -301,7 +291,6 @@ export default {
     let mainCopySelect = null;
     let segmentBar = null;
 
-    /* -------------------------------------------------------------- helpers */
 
     function logError(err) {
       s.inlineError = err && err.message ? err.message : String(err);
@@ -429,7 +418,6 @@ export default {
       }
     }
 
-    /* ------------------------------------------------------------- loading */
 
     async function loadData(force) {
       if (s.loading && !force && s.error) return;
@@ -458,12 +446,10 @@ export default {
           if (!alive) return;
           const before = bundleSignature();
           syncFromStore();
-          /* Identical payload (the common case for a periodic config.changed
-             echo) must not tear down the editor or its caret. */
           if (bundleSignature() === before) return;
           render();
         })
-        .catch(() => { /* the error banner stays owned by the explicit load */ });
+        .catch(() => {   });
     }
 
     function bundleSignature() {
@@ -474,7 +460,6 @@ export default {
       }
     }
 
-    /* --------------------------------------------------------- templates UI */
 
     function filteredTemplates() {
       const q = s.search.trim().toLowerCase();
@@ -658,7 +643,7 @@ export default {
 
     function disposeReference() {
       if (referencePanel) {
-        try { referencePanel.dispose(); } catch { /* already detached */ }
+        try { referencePanel.dispose(); } catch {   }
         referencePanel = null;
       }
     }
@@ -795,14 +780,12 @@ export default {
         const caret = start + snippet.length;
         bodyHasCaret = true;
         bodyInput.focus({ preventScroll: false });
-        try { bodyInput.setSelectionRange(caret, caret); } catch { /* no-op */ }
+        try { bodyInput.setSelectionRange(caret, caret); } catch {   }
       }
 
       const bodyField = field({ label: 'Body', input: bodyInput });
       body.appendChild(bodyField);
 
-      /* Reference panel: mounted between Body and the preview, collapsed by
-         default, and never a drawer so the Save bar stays reachable. */
       const refSlot = document.createElement('div');
       refSlot.className = 'content-ref-slot';
       refSlot.hidden = !referenceOpen;
@@ -1171,7 +1154,6 @@ export default {
       modal.open();
     }
 
-    /* ----------------------------------------------------------- buttons UI */
 
     function templateName(templateId) {
       const found = s.templates.find((t) => t.id === templateId);
@@ -1634,7 +1616,6 @@ export default {
       }
     }
 
-    /* --------------------------------------------------------------- shell */
 
     const root = document.createElement('div');
     root.className = 'ui-page content-page';
@@ -1680,7 +1661,7 @@ export default {
         }
         window.removeEventListener('beforeunload', beforeUnload);
         if (buttonsTable) {
-          try { buttonsTable.destroy(); } catch { /* contained */ }
+          try { buttonsTable.destroy(); } catch {   }
           buttonsTable = null;
         }
       },

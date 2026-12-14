@@ -1,12 +1,5 @@
 'use strict';
 
-// Trucks Guard manager list.
-//
-//   GET    /api/managers          OPEN (extension pull)
-//   PUT    /api/managers          admin - wholesale replace
-//   POST   /api/managers          admin - add one
-//   PUT    /api/managers/:email   admin - update one
-//   DELETE /api/managers/:email   admin
 
 const express = require('express');
 const store = require('../core/store');
@@ -71,7 +64,6 @@ router.delete('/api/managers/:email', requireServerAdminApi, (req, res) => {
   audit(req, { action: 'managers.delete', target: email, summary: { removed: 1 }, revision: saved.revision });
 });
 
-// Single-manager update. Different method from DELETE, so order is irrelevant.
 router.put('/api/managers/:email', requireServerAdminApi, ...jsonBody('200kb'), (req, res) => {
   const email = String(req.params.email || '').toLowerCase();
   const r = validateManager(req.body);

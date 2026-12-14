@@ -1,9 +1,5 @@
 'use strict';
 
-// The write spine: authentication, actor resolution, audit framing and the
-// two shapes of config write. Everything the routers need to guard a route or
-// record what happened lives here, so no router has to receive these as
-// injected arguments any more.
 
 const adminStore = require('./core/admin-store');
 const writeHelpers = require('./core/write-helpers');
@@ -11,11 +7,9 @@ const bus = require('./core/events');
 
 const { ADMIN_COOKIE, currentAdminToken, adminTokenOf, clientIp, userAgentOf, auditActor } = writeHelpers;
 
-/** Fire-and-forget audit entry. Never throws. */
 const audit = writeHelpers.audit;
 
 function isAdminAuthed(req) {
-  // Cookie session OR x-admin-token header (extension admin page).
   const meta = { ip: clientIp(req), userAgent: userAgentOf(req) };
   const headerToken = req.get && req.get('x-admin-token');
   if (headerToken && adminStore.isValidToken(headerToken, meta)) {
@@ -30,8 +24,6 @@ function isAdminAuthed(req) {
   return false;
 }
 
-// Write-API gate. Reads stay open so the extension keeps working with no login.
-// Used as real middleware: `router.put(path, requireServerAdminApi, handler)`.
 function requireServerAdminApi(req, res, next) {
   if (!adminStore.hasPassword()) {
     res.status(503).json({ ok: false, error: 'No admin password set. Call POST /api/admin/setup first.' });
@@ -44,16 +36,11 @@ function requireServerAdminApi(req, res, next) {
   next();
 }
 
-// Save a config patch through the shared writer (store + history snapshot).
-// Also publishes `config.changed`, so the manager/template/employee routes that
-// use touch() are visible to the admin console's live stream. (These routes
-// used to bypass writeConfig, so their writes never reached SSE clients.)
 function touch(patch, actor = null) {
   const saved = writeHelpers.saveWithHistory(patch, { actor, action: 'save' });
   try {
     bus.emit('config.changed', { revision: saved.revision, action: 'save', section: 'config', actor });
   } catch {
-    // Publishing must never break the write it describes.
   }
   return saved;
 }
@@ -67,7 +54,6 @@ function countsOf(c) {
   };
 }
 
-// Cheap before/after diff for config writes: counts only, never payloads.
 function diffCounts(before, after) {
   const a = before || {};
   const b = after || {};

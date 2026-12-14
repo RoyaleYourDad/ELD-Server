@@ -1,50 +1,10 @@
 'use strict';
 
-// Admin-password store for the config server.
-//
-// The passphrase belongs to the SERVER, not the extension: `POST /api/admin/setup`
-// sets it, and the extension's admin page sends what the user types to
-// `/api/admin/login` for verification. Nothing about the password is ever
-// stored on the extension side.
-//
-// Stored in data/admin.json (gitignored, same directory as config.json):
-//   {
-//     saltHex, hashHex, iterations, createdAt,   <- PBKDF2-SHA256 password
-//     lockouts: { [ip]: { count, lockoutUntil, lastFailureAt } },  <- per-IP
-//     legacyLockoutUntil,                        <- old global lockout, ignored
-//     tokens: [ {                                <- sessions (labelled)
-//       token, createdAt,
-//       lastSeenAt,   <- last time the token authenticated a request
-//       ip,           <- client IP at login
-//       label,        <- optional human name, e.g. "dispatch PC"
-//       userAgent     <- client User-Agent at login
-//     } ]
-//   }
-//
-// Backward compatibility: old entries are `{ token, createdAt }`. normalize()
-// fills the new fields on read (lastSeenAt defaults to createdAt, the rest to
-// null) so an existing admin.json keeps working.
-//
-// Eviction: MAX_TOKENS sessions, least-recently-SEEN first. The session making
-// the current request is never evicted (a login loop cannot kill an active
-// session). Every write goes to a temp file first, then renames over the real
-// file, the same crash-safety rule store.js uses for config.json.
-//
-// Sessions expire: idle for more than 7 days (lastSeenAt) or 30 days after
-// creation (createdAt). Expired tokens are dropped on the next check.
-//
-// Failures are locked out per client IP (5 strikes -> 30s for that IP), so one
-// host cannot lock out every other operator. A soft global backoff (50 failures
-// in 60s -> 5s pause) remains as a blunt fallback. A corrupt admin.json is
-// fail-closed: the store refuses to authenticate/set up until an operator
-// restores or removes the file, rather than silently reopening first-run setup.
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-// Tests point this at a temp dir; production uses ./data next to this file.
-// ELD_DATA_DIR keeps the destructive test suites away from production data.
 const { DATA_DIR } = require('./paths');
 const { normalizeKey } = require('./rate-limit');
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
@@ -57,15 +17,10 @@ const LOCKOUT_SECONDS = 30;
 const FAILURE_WINDOW_MS = 60_000;
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_TOKENS = 100;
-// Session lifetime: idle and absolute caps (both enforced in isValidToken).
 const SESSION_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
 const SESSION_ABSOLUTE_MS = 30 * 24 * 60 * 60 * 1000;
-// Soft global backoff: many failures across IPs briefly pause all logins.
 const GLOBAL_FAILURE_LIMIT = 50;
 const GLOBAL_BACKOFF_MS = 5_000;
-// Persist a touch-at-most-every-60s lastSeenAt update so a busy admin UI does
-// not rewrite admin.json on every request. The in-memory value is always
-// current; only the disk write is throttled.
 const LAST_SEEN_PERSIST_MS = 60_000;
 const MAX_LABEL_CHARS = 40;
 const SESSION_ID_CHARS = 8;
@@ -78,15 +33,10 @@ function ensureDataDir() {
 }
 
 let cache = null;
-// True when admin.json exists but could not be parsed. Fail closed: never
-// treat this as "no password yet" (that would reopen first-run setup).
 let corrupt = false;
 let corruptDetail = null;
-// token -> epoch ms of the last lastSeenAt write we actually persisted.
 const persistedLastSeen = new Map();
-// Per-IP failure state (source of truth in memory; mirrored to disk on lockout).
 const ipFailures = new Map();
-// Timestamps of recent failures across all IPs (soft global backoff only).
 let globalFailureTimes = [];
 let globalBackoffUntil = 0;
 
@@ -154,11 +104,8 @@ function normalize(input) {
     hashHex: typeof input.hashHex === 'string' ? input.hashHex : null,
     iterations: Number.isFinite(input.iterations) && input.iterations > 0 ? input.iterations : PBKDF2_ITERATIONS,
     createdAt: typeof input.createdAt === 'string' ? input.createdAt : null,
-    // Kept for older readers, but per-IP lockouts replace it.
     failureCount: Number.isFinite(input.failureCount) && input.failureCount > 0 ? input.failureCount : 0,
     lockouts: normalizeLockouts(input.lockouts),
-    // Legacy single global lockout: read, but deliberately not applied to any
-    // IP (it must not block every operator).
     legacyLockoutUntil: Number.isFinite(input.lockoutUntil) ? input.lockoutUntil : null,
     tokens: Array.isArray(input.tokens)
       ? input.tokens
@@ -187,8 +134,6 @@ function load() {
     corruptDetail = null;
     return cache;
   } catch (e) {
-    // Fail closed. Keep the file untouched for the operator to inspect; no
-    // fallback to an empty store, because that would reopen first-run setup.
     corrupt = true;
     corruptDetail = e.message;
     cache = emptyAdmin();
@@ -208,8 +153,6 @@ function corruptError() {
 }
 
 function save(next) {
-  // Never overwrite a file we could not parse - that would destroy evidence
-  // and could silently reset the admin password.
   if (corrupt) throw new Error(CORRUPT_ERROR);
   ensureDataDir();
   const record = { ...next, lockouts: serializeIpState(), legacyLockoutUntil: next.legacyLockoutUntil || null };
@@ -220,11 +163,6 @@ function save(next) {
   return record;
 }
 
-/**
- * Eviction helper: keep at most MAX_TOKENS sessions, dropping the
- * least-recently-SEEN first. `protectToken` is never dropped (the caller's
- * session). Pure function: returns a new array, does not save.
- */
 function evictIfNeeded(tokens, protectToken) {
   const list = Array.isArray(tokens) ? tokens.slice() : [];
   if (list.length <= MAX_TOKENS) return list;
@@ -241,7 +179,6 @@ function evictIfNeeded(tokens, protectToken) {
   return list.filter((t) => !drop.has(t.token));
 }
 
-/** Load, evict (protecting `protectToken`) and persist. Returns the store. */
 function pruneSessions(protectToken) {
   const a = load();
   const tokens = evictIfNeeded(a.tokens, protectToken);
@@ -269,7 +206,6 @@ function newSessionToken(meta) {
 }
 
 function hasPassword() {
-  // A corrupt store reports "password exists" so setup stays closed.
   if (isCorrupt()) return true;
   const a = load();
   return !!(a.saltHex && a.hashHex);
@@ -283,9 +219,6 @@ function serializeIpState() {
 
 function ipKey(ip) {
   if (typeof ip !== 'string' || !ip) return null;
-  // Bucket IPv6 per /64 like every other limiter: one client controls a whole
-  // /64 and could otherwise mint unlimited 5-attempt buckets by rotating its
-  // interface identifier.
   return normalizeKey(ip).slice(0, 64);
 }
 
@@ -327,7 +260,6 @@ function lockoutUntilEpoch(ip) {
   return until;
 }
 
-/** Count one failed password check for `ip`; set its lockout on the 5th. */
 function recordFailure(ip) {
   const now = Date.now();
   const key = ipKey(ip);
@@ -335,8 +267,6 @@ function recordFailure(ip) {
   if (key) {
     pruneLockouts(now);
     const st = ipFailures.get(key) || { count: 0, lockoutUntil: null, lastFailureAt: 0 };
-    // Clear an expired lockout before deciding attemptsLeft; otherwise the past
-    // timestamp is truthy and every failure reads as "0 left" forever.
     if (st.lockoutUntil && st.lockoutUntil <= now) st.lockoutUntil = null;
     if (now - (st.lastFailureAt || 0) > FAILURE_WINDOW_MS) st.count = 0;
     st.count += 1;
@@ -345,7 +275,6 @@ function recordFailure(ip) {
       st.count = 0;
       st.lockoutUntil = now + LOCKOUT_SECONDS * 1000;
       ipFailures.set(key, st);
-      // Persist only the lockout transition (not every single failure).
       try { save({ ...load() }); } catch {}
     } else {
       ipFailures.set(key, st);
@@ -364,7 +293,6 @@ function recordFailure(ip) {
   return attemptsLeft;
 }
 
-/** Clear one IP's failure state (successful login / admin override). */
 function resetFailures(ip) {
   const key = ipKey(ip);
   if (key) ipFailures.delete(key);
@@ -390,7 +318,6 @@ function hashPassword(password, saltHex, iterations) {
   });
 }
 
-// Constant-time-ish comparison (hashes are fixed-length hex).
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a), 'utf8');
   const bb = Buffer.from(String(b), 'utf8');
@@ -398,11 +325,6 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
-/**
- * First-time setup. Refuses once a password exists (no re-set without the old
- * one). `meta` ({ ip, userAgent, label }) is applied to the session created by
- * the subsequent verifyPassword() call in the route.
- */
 function setPassword(password) {
   if (isCorrupt()) {
     return { ok: false, error: corruptError() };
@@ -429,15 +351,6 @@ function setPassword(password) {
   });
 }
 
-/**
- * Rotate the password. Verifies the current one (counts toward the per-IP
- * lockout, same as login), requires the new one to be at least 12 characters,
- * re-salts and invalidates every existing session token.
- * Returns:
- *   { ok: true, token }                      on success (fresh session token)
- *   { ok: false, locked: true, retryAfter }  while locked out
- *   { ok: false, error }                     wrong current / weak new / not set
- */
 async function changePassword(currentPassword, newPassword, meta) {
   if (isCorrupt()) {
     return { ok: false, error: corruptError() };
@@ -478,19 +391,16 @@ async function changePassword(currentPassword, newPassword, meta) {
     iterations: PBKDF2_ITERATIONS,
     createdAt: new Date().toISOString(),
   };
-  // Fresh session for the browser that rotated (everyone else is signed out).
   const session = newSessionToken(meta);
   save({ ...record, tokens: [session] });
   return { ok: true, token: session.token };
 }
 
-/** Drop every session token (used after a password rotation). */
 function invalidateAllTokens() {
   const a = load();
   save({ ...a, tokens: [] });
 }
 
-/** Reset the failure counters and clear running lockouts (admin override). */
 function clearLockout(ip) {
   const a = load();
   ipFailures.clear();
@@ -499,16 +409,6 @@ function clearLockout(ip) {
   save({ ...a, failureCount: 0 });
 }
 
-/**
- * Verify a password. Enforces the per-IP 5-strikes/30s lockout (persisted so it
- * survives server restarts) plus a soft global backoff. `meta` ({ ip,
- * userAgent, label }) both keys the lockout and labels the new session. Async
- * because PBKDF2 runs off the event loop. Returns:
- *   { ok: true, token }                      on success
- *   { ok: false, locked: true, retryAfter }  while locked out
- *   { ok: false, attemptsLeft }              on a wrong password
- *   { ok: false, error }                     when no password / corrupt store
- */
 async function verifyPassword(password, meta) {
   if (isCorrupt()) {
     return { ok: false, error: corruptError() };
@@ -524,8 +424,6 @@ async function verifyPassword(password, meta) {
 
   const candidate = await hashPassword(password, a.saltHex, a.iterations);
   if (candidate && safeEqual(candidate, a.hashHex)) {
-    // Success: reset this IP's failure count and issue a labelled session.
-    // The new token is protected from eviction (it IS the current request).
     resetFailures(ip);
     const session = newSessionToken(meta);
     const tokens = evictIfNeeded([...a.tokens, session], session.token);
@@ -540,9 +438,6 @@ async function verifyPassword(password, meta) {
   return { ok: false, attemptsLeft };
 }
 
-/**
- * Remove one session token (logout). Returns true if it was live.
- */
 function dropToken(token) {
   if (!token || typeof token !== 'string') return false;
   const a = load();
@@ -553,22 +448,12 @@ function dropToken(token) {
   return true;
 }
 
-/**
- * Read-only token check for actor resolution and other non-authenticating
- * uses. Unlike isValidToken() it does NOT update lastSeenAt or persist, so an
- * audit entry has no write side effect.
- */
 function isKnownToken(token) {
   if (!token || typeof token !== 'string') return false;
   const a = load();
   return a.tokens.some((t) => t.token === token);
 }
 
-/**
- * True while the token is a live session (and no password was reset under it).
- * Updates lastSeenAt in memory on every hit; persists the touch at most once
- * per LAST_SEEN_PERSIST_MS to avoid write amplification.
- */
 function isValidToken(token, meta) {
   if (!token || typeof token !== 'string') return false;
   if (isCorrupt()) return false;
@@ -577,7 +462,6 @@ function isValidToken(token, meta) {
   if (!entry) return false;
 
   const now = Date.now();
-  // Sessions expire: absolute 30d from creation, idle 7d since last seen.
   const createdMs = Date.parse(entry.createdAt || '') || 0;
   const idleMs = now - seenMs(entry);
   const absoluteExpired = createdMs > 0 && now - createdMs > SESSION_ABSOLUTE_MS;
@@ -591,7 +475,6 @@ function isValidToken(token, meta) {
   }
 
   entry.lastSeenAt = new Date(now).toISOString();
-  // Keep ip/userAgent lazy-fresh too (cheap, in memory only).
   const m = metaOf(meta);
   if (m.ip) entry.ip = m.ip;
   if (m.userAgent) entry.userAgent = m.userAgent;
@@ -604,16 +487,11 @@ function isValidToken(token, meta) {
     try {
       save({ ...a });
     } catch {
-      // A failed touch write must not fail authentication; memory is current.
     }
   }
   return true;
 }
 
-/**
- * Labelled session list for the admin UI. NEVER returns full tokens - only an
- * 8-char id prefix. `currentToken` marks the caller's own session.
- */
 function listSessions(currentToken) {
   const a = load();
   const current = typeof currentToken === 'string' ? currentToken : null;
@@ -628,15 +506,6 @@ function listSessions(currentToken) {
   }));
 }
 
-/**
- * Revoke a session by its short id prefix (unambiguous match required).
- * `currentToken` is the caller's own session; revoking it is refused (use
- * logout). Returns:
- *   { ok: true, removed }                    on success
- *   { ok: false, code: 'not_found' }         no match
- *   { ok: false, code: 'ambiguous' }         more than one match
- *   { ok: false, code: 'self' }              it is the caller's session
- */
 function revokeSession(id, currentToken) {
   const prefix = String(id || '');
   if (!prefix) return { ok: false, code: 'not_found' };

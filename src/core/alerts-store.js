@@ -1,27 +1,10 @@
 'use strict';
 
-// Trucks Guard alert persistence, extracted from server.js.
-//
-// Storage is one JSON object per line in data/trucks-guard-alerts.jsonl,
-// rotated to `<file>.1` once the live file passes ~2 MB. Each line used to be
-// a raw event with no identity; new lines gain a stable `id` so an admin can
-// acknowledge an individual alert.
-//
-// Backward compatibility: legacy lines have no `id`. Reads synthesize a
-// DETERMINISTIC id from sha1(at + email + route) so acks written against a
-// legacy line keep working across restarts and re-reads. (Two byte-identical
-// legacy lines would collide; production appends include a fresh `at`, so this
-// is a theoretical edge case.)
-//
-// Acks live in a small sidecar, data/trucks-guard-alerts-acks.json:
-//   { [id]: { at: ISO, by: string } }
-// It is rewritten in full on each ack (it stays tiny) via temp+rename.
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-// Same resolution rule as marks-store.js / store.js / index-crawler.js.
 const { DATA_DIR } = require('./paths');
 const ALERTS_FILE = path.join(DATA_DIR, 'trucks-guard-alerts.jsonl');
 const ALERTS_ROTATED_FILE = `${ALERTS_FILE}.1`;
@@ -37,13 +20,11 @@ function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 
-// --------------------------------------------------------------------- ids
 
 function newId() {
   return crypto.randomBytes(8).toString('hex');
 }
 
-/** Deterministic id for a legacy line that predates the `id` field. */
 function legacyId(entry) {
   const at = typeof entry.at === 'string' ? entry.at : '';
   const email = typeof entry.email === 'string' ? entry.email : '';
@@ -51,9 +32,7 @@ function legacyId(entry) {
   return crypto.createHash('sha1').update(`${at}\u0000${email}\u0000${route}`).digest('hex').slice(0, 16);
 }
 
-// ---------------------------------------------------------------- rotation
 
-/** Rotate the live file to `.1` once it exceeds the size cap. */
 function rotateIfNeeded() {
   try {
     const st = fs.statSync(ALERTS_FILE);
@@ -61,24 +40,16 @@ function rotateIfNeeded() {
     try {
       fs.renameSync(ALERTS_FILE, ALERTS_ROTATED_FILE);
     } catch {
-      // Windows cannot rename over an existing file; drop the old rotation.
       try {
         fs.unlinkSync(ALERTS_ROTATED_FILE);
       } catch {}
       fs.renameSync(ALERTS_FILE, ALERTS_ROTATED_FILE);
     }
   } catch {
-    // No file yet: nothing to rotate.
   }
 }
 
-// ------------------------------------------------------------------- write
 
-/**
- * Append one already-validated alert. Assigns the stable id, rotates if
- * needed, and returns the id. Throws on disk failure (the caller maps that to
- * a 500) - this is a write, not a read helper.
- */
 function appendAlert(fields) {
   const entry = {
     id: newId(),
@@ -97,7 +68,6 @@ function appendAlert(fields) {
   return entry.id;
 }
 
-// -------------------------------------------------------------------- read
 
 function readLines(file) {
   let raw;
@@ -113,7 +83,6 @@ function readLines(file) {
       const parsed = JSON.parse(line);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) out.push(parsed);
     } catch {
-      // A crash mid-append can leave a partial line; skip it.
     }
   }
   return out;
@@ -135,13 +104,8 @@ function saveAcks(acks) {
   fs.renameSync(tmp, ACKS_FILE);
 }
 
-/**
- * Read the live file AND the rotated `.1` file, merge, dedupe by id and sort
- * newest first. Entries gain `acked`/`ackedAt`. Corrupt lines are skipped.
- */
 function readAllEntries() {
   const acks = loadAcks();
-  // Rotated file first (older), then live (newer); the sort below fixes order.
   const raw = [...readLines(ALERTS_ROTATED_FILE), ...readLines(ALERTS_FILE)];
 
   const byId = new Map();
@@ -155,7 +119,6 @@ function readAllEntries() {
       acked: !!ack,
       ackedAt: ack && typeof ack.at === 'string' ? ack.at : null,
     };
-    // Later read (live file / newer line) wins on duplicate ids.
     byId.set(id, normalized);
   }
 
@@ -177,22 +140,13 @@ function readAlerts({ limit = GET_LIMIT, offset = 0 } = {}) {
   return readAllEntries().slice(off, off + cap);
 }
 
-/**
- * Same read as readAlerts() but also reports the unpaged total, so a UI can
- * paginate. Additive: readAlerts() keeps its old return shape.
- */
 function readAlertsPage({ limit = GET_LIMIT, offset = 0 } = {}) {
   const { cap, off } = pageArgs({ limit, offset });
   const entries = readAllEntries();
   return { alerts: entries.slice(off, off + cap), total: entries.length, offset: off };
 }
 
-// --------------------------------------------------------------------- ack
 
-/**
- * Idempotent acknowledge. Returns { ok, id, ackedAt } or null when the id does
- * not exist in either file. A second ack keeps the original timestamp/by.
- */
 function ack(id, { by = 'admin' } = {}) {
   if (typeof id !== 'string' || !id) return null;
   const exists = readAlerts({ limit: 100000 }).some((e) => e.id === id);
@@ -208,10 +162,8 @@ function ack(id, { by = 'admin' } = {}) {
   return { ok: true, id, ackedAt: at };
 }
 
-// -------------------------------------------------------------------- stats
 
 function hourKey(d) {
-  // 'YYYY-MM-DDTHH' in local server time (matches Date components).
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}`;
 }
@@ -264,11 +216,6 @@ function stats() {
   };
 }
 
-// -------------------------------------------------------------- rate limit
-//
-// The limiter itself lives in rate-limit.js so the handoff, marks and alert
-// routes all share one implementation. This module keeps the per-process
-// instance and a test-only reset.
 
 const { createRateLimiter } = require('./rate-limit');
 
@@ -278,7 +225,6 @@ const alertRateLimited = createRateLimiter({
   maxKeys: RATE_MAX_KEYS,
 });
 
-/** Tests only: reset the in-memory rate-limit buckets. */
 function resetRateLimit() {
   alertRateLimited.reset();
 }

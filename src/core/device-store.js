@@ -1,26 +1,5 @@
 'use strict';
 
-// Device enrollment store.
-//
-// data/devices.json holds public keys only:
-//   {
-//     schema: 1,
-//     pending: [ { requestId, code, publicKeyJwk, fingerprint, label,
-//                  userAgent, ip, createdAt, expiresAt, status, deviceId? } ],
-//     devices: [ { deviceId, publicKeyJwk, fingerprint, label, identities,
-//                  code, createdAt, lastSeenAt, ip, revokedAt } ]
-//   }
-//
-// `identities` is the last reported portal sign-in per product
-// ({ rtelogs: { email, name, at }, zms: { ... } }). A PC is NEVER bound to an
-// employee: whoever is signed in to the portal on that PC is the actor, and the
-// per-device history of who was present and what they did lives in
-// device-activity.js (data/device-activity.jsonl).
-//
-// Pending requests expire (see ELD_ENROLL_TTL_MINUTES); at most MAX_PENDING are
-// kept (oldest evicted). Expiry is applied on read. Every write goes to a temp
-// file first, then renames over the real file - the same crash-safety rule
-// store.js uses for config.json. Secrets are never stored or logged here.
 
 const fs = require('fs');
 const path = require('path');
@@ -37,24 +16,16 @@ function envInt(name, fallback, min, max) {
 }
 
 const DEVICES_FILE = path.join(DATA_DIR, 'devices.json');
-// Extensions request approval automatically now, so a request must survive
-// long enough for an admin to sit down and approve a batch. 24 hours by
-// default; ELD_ENROLL_TTL_MINUTES tunes it (1 minute .. 7 days).
 const PENDING_TTL_MS =
   envInt('ELD_ENROLL_TTL_MINUTES', 24 * 60, 1, 7 * 24 * 60) * 60 * 1000;
-// Mass rollouts can queue more than 32 machines at once.
 const MAX_PENDING = envInt('ELD_ENROLL_MAX_PENDING', 256, 8, 2048);
 const TERMINAL_RETENTION_MS = 60 * 60 * 1000;
 const SEEN_PERSIST_MS = 60 * 1000;
 const MAX_LABEL_CHARS = 80;
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-// Portal products a device can be signed in to. One PC may carry both at once.
 const PORTALS = ['rtelogs', 'zms'];
-// Same shape as registry-store's EMAIL_RE; kept local so this module stays
-// dependency-free.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Last reported sign-in per portal: { rtelogs: {email,name,at}, zms: {...} }. */
 function normalizeIdentities(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -111,8 +82,6 @@ function publicJwk(raw) {
   return { kty: 'EC', crv: 'P-256', x: raw.x, y: raw.y };
 }
 
-// RFC 7638 thumbprint, then sha256 over that thumbprint string; the first 16
-// hex chars are what the admin console displays.
 function fingerprintOf(jwk) {
   const thumbInput = JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y });
   const thumb = crypto.createHash('sha256').update(thumbInput, 'utf8').digest('base64url');
@@ -191,8 +160,6 @@ function normalize(input) {
   };
 }
 
-// Expire active requests, drop old terminal rows, and keep pending <= MAX.
-// Returns true when the in-memory store changed.
 function refresh(store, now = Date.now()) {
   let changed = false;
 
@@ -238,8 +205,6 @@ function load() {
     if (refresh(cache)) persist(cache);
     return cache;
   } catch (e) {
-    // Corrupt file: keep the bad copy for forensics and fail closed (no
-    // devices means no signed request can authenticate).
     const backup = `${DEVICES_FILE}.corrupt-${Date.now()}`;
     try {
       fs.renameSync(DEVICES_FILE, backup);
@@ -271,9 +236,6 @@ function startEnrollment({ publicKeyJwk, label, userAgent, ip } = {}) {
   const now = Date.now();
   const fingerprint = fingerprintOf(jwk);
 
-  // The same install retrying (auto-enroll alarm, browser restart, a lost
-  // response) must not create a second pending row the admin has to wade
-  // through. Hand back the live request for this key instead.
   const active = store.pending.find(
     (p) =>
       p.status === 'pending' &&
@@ -290,9 +252,6 @@ function startEnrollment({ publicKeyJwk, label, userAgent, ip } = {}) {
     };
   }
 
-  // The key is already trusted and only the local deviceId was lost (storage
-  // cleared, profile exported without chrome.storage). Recover instead of
-  // asking for approval again.
   const approved = store.devices.find(
     (d) => !d.revokedAt && d.fingerprint === fingerprint
   );
@@ -430,13 +389,6 @@ function revoke(deviceId) {
   return { ok: true, deviceId };
 }
 
-/**
- * Record the portal sign-in currently active on this device. A PC is never
- * bound to an employee: whoever is signed in to rtelogs/zms on that machine is
- * the actor, and this is how the server learns who that is. The latest
- * identity per portal is kept on the device; the full history is appended to
- * device-activity.js by the callers.
- */
 function recordIdentity(deviceId, { portal, email, name, ip } = {}) {
   const p = String(portal || '').trim().toLowerCase();
   if (!PORTALS.includes(p)) return { ok: false, code: 'BAD_PORTAL' };

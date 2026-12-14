@@ -1,18 +1,9 @@
 'use strict';
 
-// Tiny jobs registry: one interval scheduler with drift correction, plus a
-// manual runNow() guarded against overlapping runs.
-//
-// Integration (explicit, never on require):
-//   const jobs = require('./jobs');
-//   jobs.register({ name: 'example', intervalMs: 60000, run: async () => {} });
-//   jobs.start();            // after the server is listening
-//
-// Jobs never crash the process: every error is captured into lastResult.
 
 const MIN_INTERVAL_MS = 1000;
 
-const registry = new Map(); // name -> job state
+const registry = new Map();
 let timer = null;
 let started = false;
 
@@ -35,10 +26,6 @@ function normalizeJob(def) {
   return { ok: true, value: { name, intervalMs: Math.floor(intervalMs), run: def.run } };
 }
 
-/**
- * Register (or replace) a job. Registering does not schedule anything until
- * start() is called.
- */
 function register(def) {
   const r = normalizeJob(def);
   if (!r.ok) return r;
@@ -105,15 +92,12 @@ async function execute(job) {
   return job.lastResult;
 }
 
-/** Run one job now. Resolves with its result; never rejects. */
 async function runNow(name) {
   const job = registry.get(String(name || ''));
   if (!job) return { ok: false, error: 'Unknown job.', code: 'NOT_FOUND' };
   return execute(job);
 }
 
-// One timer, drift corrected: it wakes at the earliest due time, runs every
-// due job, then re-arms. Guarded so start() twice is a no-op.
 function scheduleNext() {
   if (!started) return;
   if (timer) {
@@ -138,13 +122,11 @@ async function tick() {
     if (dueAt != null) {
       for (const job of jobs) {
         if (job.nextRun != null && job.nextRun <= now && !job.running) {
-          // Fire and forget: each run captures its own errors.
           execute(job).catch(() => {});
         }
       }
     }
   } catch {
-    // The scheduler itself must never throw.
   } finally {
     scheduleNext();
   }
@@ -179,7 +161,6 @@ function status() {
   }));
 }
 
-/** Tests only: drop all jobs + timers. */
 function reset() {
   stop();
   registry.clear();

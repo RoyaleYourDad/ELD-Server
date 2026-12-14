@@ -1,22 +1,9 @@
-/**
- * ELD Tools — auth surfaces.
- *
- * Three visual states share one treatment: centered card, max 360, no
- * decoration. Setup, login, and locked-out (a state of login, not a screen of
- * its own). Also owns the change-password dialog.
- *
- * All error strings render verbatim from the server; form inputs are never
- * cleared on a failed request, only on success.
- */
 
 import { api } from '../data/client.js';
 import { toast } from '../primitives.js';
 
 const PRODUCT = 'ELD Tools';
 
-/**
- * Canonical auth surface: `api.auth.*` from data/client.js.
- */
 const auth = {
   setup: (password, label) => api.auth.setup(password, label),
   login: (password, label) => api.auth.login(password, label),
@@ -24,7 +11,6 @@ const auth = {
     api.auth.changePassword(currentPassword, newPassword),
 };
 
-/** Pull the error fields from either a thrown ApiError or a resolved body. */
 function errorInfo(err) {
   const e = err || {};
   return {
@@ -35,7 +21,6 @@ function errorInfo(err) {
   };
 }
 
-/** Normalize both failure shapes: rejected promise or `{ok:false}` body. */
 function failure(result, err) {
   if (err) return errorInfo(err);
   if (result && result.ok === false) return errorInfo(result);
@@ -58,11 +43,10 @@ function el(tag, className, text) {
   return node;
 }
 
-/** Fire a toast when the primitives layer provides one. */
 function showToast(message, options) {
   try {
     if (typeof toast === 'function') toast(message, options);
-  } catch { /* the dialog closing is the success signal when toast is absent */ }
+  } catch {   }
 }
 
 function field(label, input, hint) {
@@ -101,7 +85,6 @@ function labelInput(id) {
   return input;
 }
 
-/** Shared card chrome: wordmark, title, optional hint, form, error slot. */
 function card({ title, hint, fields, submitLabel, footnote }) {
   const root = el('div', 'auth');
   const box = el('div', 'auth-card');
@@ -134,7 +117,6 @@ function clearError(errorBox) {
   errorBox.hidden = true;
 }
 
-/** Shows an error and, when the server returned attempt counts, appends them. */
 function showLoginError(errorBox, info) {
   showError(errorBox, info.message);
   if (info.attemptsLeft !== null) {
@@ -142,10 +124,6 @@ function showLoginError(errorBox, info) {
   }
 }
 
-/**
- * Live lockout countdown. Disables submit until zero, then re-enables and
- * clears the message. Returns a stop function.
- */
 function startLockout(ctx, untilEpoch) {
   const { form, btn, errorBox } = ctx;
   let timer = null;
@@ -188,7 +166,6 @@ function startLockout(ctx, untilEpoch) {
   return stop;
 }
 
-/* ------------------------------------------------------------------ setup */
 
 export function renderSetup({ onAuthed, onNeedsSetup } = {}) {
   const password = passwordInput('setup-password', 'new-password');
@@ -232,7 +209,6 @@ export function renderSetup({ onAuthed, onNeedsSetup } = {}) {
   return ctx.root;
 }
 
-/* ------------------------------------------------------------------ login */
 
 export function renderLogin({ onAuthed, onNeedsSetup, lockoutUntil } = {}) {
   const password = passwordInput('login-password');
@@ -266,8 +242,6 @@ export function renderLogin({ onAuthed, onNeedsSetup, lockoutUntil } = {}) {
       const result = await auth.login(password.value, label.value.trim() || undefined);
       const info = failure(result, null);
       if (info) {
-        // A 503 is server unavailability, not a missing password: never bounce
-        // a login attempt to the setup screen for it.
         showLoginError(ctx.errorBox, info);
         if (info.retryAfter !== null) {
           lock(Date.now() + info.retryAfter * 1000);
@@ -302,12 +276,7 @@ export function renderAuth({ mode, onAuthed, onNeedsSetup, lockoutUntil } = {}) 
     : renderLogin({ onAuthed, onNeedsSetup, lockoutUntil });
 }
 
-/* -------------------------------------------------------- change password */
 
-/**
- * Change-password dialog: current + new + confirm.
- * The server revokes every other session; this session is kept.
- */
 export function openChangePassword({ onSignedOut } = {}) {
   const overlay = el('div', 'auth-overlay');
   const dialog = el('div', 'auth-dialog');

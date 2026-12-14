@@ -7,7 +7,6 @@
 <link rel="stylesheet" href="./tokens.css">
 <link rel="stylesheet" href="./primitives.css">
 <style>
-  /* Kit-only chrome. All colors and sizes come from tokens. */
   .kit-banner {
     padding: var(--sp-2) var(--sp-6);
     border-bottom: var(--bw) solid var(--c-border);
@@ -108,10 +107,6 @@
     font-size: var(--fs-1);
     color: var(--c-text-2);
   }
-
-  /* ---- viewport proof strip ----
-     These four widths are viewport widths under test (1440/1024/768/390),
-     so they are declared literally and only inside this dev-only page. */
   .kit-viewports {
     display: flex;
     gap: var(--sp-4);
@@ -227,7 +222,6 @@
 
 <main class="kit-main">
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-table">
     <h2>Table</h2>
     <p class="kit-note">Sticky header, 36px rows, truncation with title, row expansion, bulk selection, sorting, overflow actions. 40 rows for the density check.</p>
@@ -249,7 +243,6 @@
     <div id="kit-table-error"></div>
   </section>
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-drawer">
     <h2>Drawer</h2>
     <p class="kit-note">Two tabs, focus trap, Esc closes, focus restores to the opener. Open it with the button or the row below.</p>
@@ -258,7 +251,6 @@
     </div>
   </section>
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-modal">
     <h2>Modal</h2>
     <p class="kit-note">Form modal, destructive confirm, and typed-phrase confirm (button stays disabled until the exact phrase is typed).</p>
@@ -269,7 +261,6 @@
     </div>
   </section>
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-filterbar">
     <h2>FilterBar</h2>
     <p class="kit-note">Search (200ms debounce), select, checkbox chip, daterange, right-side actions, wrapping at narrow widths. Count label updates live.</p>
@@ -277,7 +268,6 @@
     <div class="kit-status" id="kit-filterbar-status">No changes yet.</div>
   </section>
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-toast">
     <h2>Toasts</h2>
     <p class="kit-note">Max 3 stacked, 6s default (8s with Undo), pause on hover, Esc dismisses the newest.</p>
@@ -289,7 +279,6 @@
     </div>
   </section>
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-badges">
     <h2>Badges</h2>
     <div class="kit-swatches" id="kit-badges-host"></div>
@@ -298,7 +287,6 @@
     <div class="kit-inline" id="kit-toggles-host"></div>
   </section>
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-fields">
     <h2>Fields</h2>
     <p class="kit-note">Default, hint, and an inline error carrying a long verbatim server string.</p>
@@ -307,7 +295,6 @@
     </div>
   </section>
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-states">
     <h2>Skeleton, empty, error</h2>
     <div class="kit-states">
@@ -326,7 +313,6 @@
     </div>
   </section>
 
-  <!-- ================================================================== -->
   <section class="kit-section" id="kit-viewports">
     <h2>Viewport widths</h2>
     <p class="kit-note">1440 / 1024 / 768 / 390. Each frame is a container-query surface: the toolbar stacks and wide columns drop without clipping or page-level horizontal scroll (the strip scrolls, not the page).</p>
@@ -341,9 +327,6 @@ import {
   createTable, createDrawer, createModal, createConfirm, createFilterBar, toast,
 } from './primitives.js';
 
-/* -------------------------------------------------------------------------
-   Table data (demo only)
-   ------------------------------------------------------------------------- */
 
 const FIRST = ['Ada', 'Bram', 'Cleo', 'Dara', 'Eli', 'Faye', 'Gus', 'Hana', 'Iris', 'Joss', 'Kai', 'Lena'];
 const LAST = ['Vos', 'Prins', 'Dijk', 'Molen', 'Berg', 'Kort', 'Smit', 'Laar', 'Riet', 'Boer'];
@@ -489,16 +472,12 @@ document.getElementById('kit-table-error').appendChild(
   }).el,
 );
 
-/* Table actions wired to the demo records */
 function removePerson(row) {
   currentRows = currentRows.filter((p) => p.id !== row.id);
   fullTable.update(currentRows);
   toast(`Removed ${row.name} (demo).`, { kind: 'success' });
 }
 
-/* -------------------------------------------------------------------------
-   Drawer
-   ------------------------------------------------------------------------- */
 
 const drawer = createDrawer({
   title: 'Ada Vos',
@@ -540,9 +519,6 @@ function openPerson(row) {
   drawer.open('overview');
 }
 
-/* -------------------------------------------------------------------------
-   Modals
-   ------------------------------------------------------------------------- */
 
 document.getElementById('kit-modal-form').addEventListener('click', () => {
   const name = input({ value: '', placeholder: 'Full name' });
@@ -597,9 +573,6 @@ function confirmDelete(count) {
   });
 }
 
-/* -------------------------------------------------------------------------
-   FilterBar
-   ------------------------------------------------------------------------- */
 
 let filterCount = { shown: people.length, total: people.length, label: `40 of 40 employees` };
 
@@ -639,9 +612,6 @@ const filterBar = createFilterBar({
 });
 filterHost.appendChild(filterBar.el);
 
-/* -------------------------------------------------------------------------
-   Toasts
-   ------------------------------------------------------------------------- */
 
 document.getElementById('kit-toast-neutral').addEventListener('click', () => toast('Backup list refreshed.'));
 document.getElementById('kit-toast-success').addEventListener('click', () => toast('Linked 3 employees.', { kind: 'success' }));
@@ -651,9 +621,6 @@ document.getElementById('kit-toast-undo').addEventListener('click', () => toast(
   undo: () => toast('Reverted to the previous preference (demo).', { kind: 'success' }),
 }));
 
-/* -------------------------------------------------------------------------
-   Badges, toggles
-   ------------------------------------------------------------------------- */
 
 const badgesHost = document.getElementById('kit-badges-host');
 for (const [tone, label] of [['neutral', 'neutral'], ['success', 'ok'], ['warning', 'stale'], ['danger', 'failed']]) {
@@ -666,9 +633,6 @@ const toggleOff = toggle({ checked: false, label: 'Enabled', onChange: (v) => to
 const toggleDisabled = toggle({ checked: true, label: 'Enabled', disabled: true, title: 'Saving in progress' });
 togglesHost.append(toggleOn, toggleOff, toggleDisabled);
 
-/* -------------------------------------------------------------------------
-   Fields
-   ------------------------------------------------------------------------- */
 
 const fieldsHost = document.getElementById('kit-fields-host');
 fieldsHost.append(
@@ -709,9 +673,6 @@ fieldsHost.append(
   }),
 );
 
-/* -------------------------------------------------------------------------
-   Skeleton / empty / error
-   ------------------------------------------------------------------------- */
 
 document.getElementById('kit-skeleton-host').appendChild(skeleton({ rows: 6 }));
 document.getElementById('kit-empty-host').appendChild(emptyState({
@@ -723,9 +684,6 @@ document.getElementById('kit-error-host').appendChild(errorState({
   retry: () => toast('Retry pressed (demo).'),
 }));
 
-/* -------------------------------------------------------------------------
-   Viewport strip
-   ------------------------------------------------------------------------- */
 
 const viewportsHost = document.getElementById('kit-viewports-host');
 for (const w of [1440, 1024, 768, 390]) {

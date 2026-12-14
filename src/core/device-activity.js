@@ -1,24 +1,5 @@
 'use strict';
 
-// Per-device activity log: who was signed in to which portal on this PC, and
-// what that signed-in account did through the server.
-//
-// A PC is NEVER bound to an employee. The actor for everything a device does
-// is whoever is signed in to the portal on that machine at that moment, so the
-// record the console shows is a TIMELINE:
-//
-//   { at, deviceId, kind, portal, email, name, detail }
-//
-//   kind:     'identity' | 'marks' | 'handoff' | 'alert'
-//   portal:   'rtelogs' | 'zms' (where the product makes sense)
-//   email:    the portal account signed in at that moment (identity-by-page,
-//             reported by the approved device; NOT a credential)
-//   name:     employee name resolved against the directory when linked
-//   detail:   small kind-specific payload (counts, reason, ...)
-//
-// Storage is one append-only JSONL file, rotated at ROTATE_BYTES keeping one
-// previous generation. Reads scan the live file only; the console asks for a
-// per-device slice. Secrets (portal tokens) are never written here.
 
 const fs = require('fs');
 const path = require('path');
@@ -37,7 +18,6 @@ function clampStr(value, max) {
   return typeof value === 'string' ? value.trim().slice(0, max) : null;
 }
 
-/** Append one entry. Never throws: activity must not break the request. */
 function append(entry) {
   try {
     if (!entry || typeof entry !== 'object') return false;
@@ -78,7 +58,6 @@ function append(entry) {
   }
 }
 
-/** Newest-first entries for one device, capped at `limit` (default 400). */
 function forDevice(deviceId, { limit = 400 } = {}) {
   const id = clampStr(deviceId, 24);
   if (!DEVICE_ID_RE.test(id || '')) return [];
@@ -95,7 +74,6 @@ function forDevice(deviceId, { limit = 400 } = {}) {
         const entry = JSON.parse(line);
         if (entry && entry.deviceId === id) picked.push(entry);
       } catch {
-        /* a torn final line after a crash is skipped, not fatal */
       }
     }
     return picked;
@@ -116,16 +94,12 @@ function rotateIfNeeded() {
     try {
       fs.renameSync(ACTIVITY_FILE, previous);
     } catch {
-      /* a failed rotation must never break the append */
     }
   } catch {
-    /* no file yet */
   }
 }
 
-/* ------------------------------------------------------------ derived views */
 
-/** Newest-first entries across ALL devices (capped). Powers the overview. */
 function readAll({ limit = 5000 } = {}) {
   const cap = Number.isFinite(Number(limit)) ? Math.min(Math.max(Number(limit), 1), 20000) : 5000;
   try {
@@ -140,7 +114,6 @@ function readAll({ limit = 5000 } = {}) {
         const entry = JSON.parse(line);
         if (entry && entry.deviceId) out.push(entry);
       } catch {
-        /* torn line after a crash: skip */
       }
     }
     return out;
@@ -149,18 +122,8 @@ function readAll({ limit = 5000 } = {}) {
   }
 }
 
-// A "session" is one continuous signed-in period of one portal account on one
-// device: same (portal, email), and no gap longer than SESSION_GAP_MS between
-// consecutive records. Heartbeat identity reports (hourly) keep a session
-// alive; two hours of silence ends it — honest, since the page gives us no
-// sign-out event.
 const SESSION_GAP_MS = 2 * 60 * 60 * 1000;
 
-/**
- * Cluster chronological entries into sessions. Entries must all belong to one
- * device. Returns sessions oldest-first:
- *   { portal, email, name, start, end, lastTs, counts, entries }
- */
 function buildSessions(entries, { gapMs = SESSION_GAP_MS } = {}) {
   const sorted = (Array.isArray(entries) ? entries : [])
     .slice()
@@ -195,10 +158,6 @@ function buildSessions(entries, { gapMs = SESSION_GAP_MS } = {}) {
   return sessions;
 }
 
-/**
- * Sessions for one device, NEWEST first, with the raw entries trimmed per
- * session so a noisy month cannot produce a megabyte response.
- */
 function sessionsForDevice(deviceId, { gapMs, sessionLimit = 120, entriesPerSession = 300 } = {}) {
   const all = forDevice(deviceId, { limit: 20000 });
   const sessions = buildSessions(all, { gapMs })
@@ -213,10 +172,6 @@ function sessionsForDevice(deviceId, { gapMs, sessionLimit = 120, entriesPerSess
   return sessions;
 }
 
-/**
- * Cross-device summary for the History page's PC list: one row per device
- * (joined against devices.json by the caller), newest activity first.
- */
 function overview() {
   const entries = readAll({ limit: 20000 });
   const byDevice = new Map();

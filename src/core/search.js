@@ -1,10 +1,5 @@
 'use strict';
 
-// Cross-entity substring search: employees, driver index, marks, guard alerts.
-//
-// Degrades gracefully: a missing/corrupt index or alerts file yields an empty
-// group, never a throw. The driver index is cached by (path, mtime, size) so
-// the 139 KB JSON is parsed once, not per query.
 
 const fs = require('fs');
 const path = require('path');
@@ -20,8 +15,7 @@ const ALERTS_ROTATED = `${ALERTS_FILE}.1`;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 
-// ---------------------------------------------------------------- index cache
-let indexCache = null; // { key, companies }
+let indexCache = null;
 
 function indexCacheKey() {
   try {
@@ -50,7 +44,6 @@ function indexCompanies() {
   }
 }
 
-// ---------------------------------------------------------------- helpers
 function norm(value) {
   return typeof value === 'string' ? value.toLowerCase() : '';
 }
@@ -70,7 +63,6 @@ function clampLimit(limit) {
   return Math.max(1, Math.min(MAX_LIMIT, n));
 }
 
-// ---------------------------------------------------------------- groups
 function searchEmployees(q, limit) {
   const rows = [];
   const c = store.get();
@@ -96,7 +88,6 @@ function searchDrivers(q, limit) {
     const companyName = company && company.n ? company.n : '';
     const dr = company && Array.isArray(company.dr) ? company.dr : [];
     for (const d of dr) {
-      // tuple: [uid, first, second, username, publicId, zones]
       if (!Array.isArray(d)) continue;
       const uid = d[0];
       const name = `${d[1] || ''} ${d[2] || ''}`.trim();
@@ -174,10 +165,6 @@ function searchAlerts(q, limit) {
   return rows.slice(0, limit).map(({ _rank, ...r }) => r);
 }
 
-/**
- * Search every group. Case-insensitive substring match, prefix hits first.
- * Empty/whitespace query returns empty groups.
- */
 function search(q, { limit } = {}) {
   const query = typeof q === 'string' ? q.trim().toLowerCase() : '';
   const n = clampLimit(limit);
@@ -199,7 +186,6 @@ function search(q, { limit } = {}) {
   };
 }
 
-/** Tests only: forget the cached index. */
 function resetCache() {
   indexCache = null;
 }

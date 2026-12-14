@@ -1,12 +1,3 @@
-/**
- * INDEX page — server-side driver-index status, token registry, build history.
- *
- * IA: docs/IA.md §2.3. One page, three stacked regions. No segments, no charts.
- * Data goes through the store actions; the only direct client call is the
- * 1500 ms progress poll, which is a live snapshot and not shared state.
- *
- * Page contract: export default { mount({ route, segment, navigate }) }
- */
 
 import {
   el,
@@ -22,7 +13,6 @@ import {
 import { api } from '../data/client.js';
 import { store } from '../data/store.js';
 
-/* ------------------------------------------------------------------ constants */
 
 const POLL_MS = 1500;
 const POLL_MAX_MS = 30 * 60 * 1000;
@@ -37,7 +27,6 @@ const STATE_TONE = {
   idle: 'neutral',
 };
 
-/* ------------------------------------------------------------------ utilities */
 
 const EM_DASH = '\u2014';
 const STAR_ON = '\u2605';
@@ -108,7 +97,6 @@ function writeFlag(key, value) {
   try {
     if (globalThis.localStorage) globalThis.localStorage.setItem(key, value ? 'true' : 'false');
   } catch {
-    /* storage may be unavailable */
   }
 }
 
@@ -129,7 +117,6 @@ function writeSort(sort) {
     if (sort) globalThis.localStorage.setItem(TOKENS_SORT_KEY, JSON.stringify(sort));
     else globalThis.localStorage.removeItem(TOKENS_SORT_KEY);
   } catch {
-    /* ignore */
   }
 }
 
@@ -138,7 +125,6 @@ function errorText(err, heading) {
   return detail ? `${heading} ${detail}` : heading;
 }
 
-/* -------------------------------------------------------------- page styles */
 
 function ensureStyles() {
   if (document.getElementById('ix-page-style')) return;
@@ -293,7 +279,6 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-/* ------------------------------------------------------------------- mount */
 
 export default {
   mount() {
@@ -303,7 +288,6 @@ export default {
     const stack = el('div', { class: 'ui-stack' });
     page.appendChild(stack);
 
-    /* --------------------------------------------------------- status block */
 
     const statusPanel = el('section', {
       class: 'ix-panel',
@@ -324,9 +308,8 @@ export default {
     let sawRunning = false;
     let pollTicks = 0;
 
-    /* ----------------------------------------------------------- tokens */
 
-    const probes = new Map(); // email -> { kind, ... }
+    const probes = new Map();
     const testing = new Set();
     const marking = new Set();
     let preferredOverride;
@@ -346,8 +329,6 @@ export default {
         _probe: probes.get(row.email) || null,
         _preferred: preferredEmail() === row.email,
       }));
-      // createTable only sorts at construction; a refetch would otherwise drop
-      // the user's chosen order until the next header click.
       if (currentSort && currentSort.key) {
         const dir = currentSort.dir === 'desc' ? -1 : 1;
         const key = currentSort.key;
@@ -513,8 +494,6 @@ export default {
     function tokenError() {
       const err = errorFor('registry');
       if (!err) return null;
-      // Never blank rows that are already on screen; a refetch failure shows
-      // the verbatim line above the table instead.
       const haveRows = Array.isArray(store.state.registry.tokens) && store.state.registry.tokens.length > 0;
       if (haveRows && isLoaded('registry')) return null;
       return {
@@ -552,7 +531,6 @@ export default {
     tokensSection.append(tokensHeader, tokensErrorLine);
     stack.appendChild(tokensSection);
 
-    /* ------------------------------------------------------- history block */
 
     let historyTable = null;
     let historyRequested = false;
@@ -735,7 +713,6 @@ export default {
       if (!historyRequested || errorFor('crawlerHistory')) loadHistory();
     });
 
-    /* ---------------------------------------------------- status rendering */
 
     const progressWrap = el('div', { class: 'ix-progress', hidden: true });
     const progressTrack = el('div', {
@@ -954,7 +931,6 @@ export default {
       return false;
     }
 
-    /* --------------------------------------------------------- polling */
 
     async function pollOnce() {
       if (document.hidden) return;
@@ -968,9 +944,6 @@ export default {
       renderProgress();
       renderStatusButtonOnly();
       if (!progress || progress.running !== true) {
-        // The rebuild POST resolves before the crawler flips its progress
-        // snapshot. Give it a short grace window so the first poll cannot
-        // mistake "not started yet" for "finished".
         if (!sawRunning && Date.now() - pollStartedAt < START_GRACE_MS) {
           liveProgress = { running: true, phase: 'starting', done: 0, total: 0, drivers: 0 };
           renderProgress();
@@ -986,8 +959,6 @@ export default {
       }
       sawRunning = true;
       pollTicks += 1;
-      // Keep the definition-list counts/revision from going stale during a long
-      // build; the progress snapshot itself is the only thing polled per tick.
       if (pollTicks % 3 === 0) store.actions.crawler.loadStatus().catch(() => {});
       if (pollStartedAt && Date.now() - pollStartedAt > POLL_MAX_MS) {
         stopPolling();
@@ -1035,7 +1006,6 @@ export default {
     }
     document.addEventListener('visibilitychange', onVisibility);
 
-    /* --------------------------------------------------------- actions */
 
     async function rebuild() {
       try {
@@ -1078,7 +1048,6 @@ export default {
         const res = await store.actions.registry.prefer(next);
         preferredOverride = res && 'preferredEmail' in res ? res.preferredEmail : next;
         if (preferredOverride !== null && preferredOverride !== undefined) {
-          // Picking a specific account kicks a build server-side.
           liveProgress = { running: true, phase: 'starting', done: 0, total: 0, drivers: 0 };
           renderStatus();
           startPolling();
@@ -1114,7 +1083,6 @@ export default {
             staleMarked: body.staleMarked === true,
           });
         } else if (status === 502 || status === 504 || status === 404) {
-          // Verbatim transport strings from the contract.
           probes.set(email, {
             kind: 'failed',
             message: err.message,
@@ -1183,7 +1151,6 @@ export default {
       }
     }
 
-    /* ------------------------------------------------------- store wiring */
 
     function isLoaded(key) {
       return !!(store.state.ui && store.state.ui.loaded && store.state.ui.loaded[key]);
@@ -1199,8 +1166,6 @@ export default {
 
     function syncFromStore() {
       status = store.state.crawler.status;
-      // Once the server's preferred value is authoritative again, drop the
-      // optimistic override so another session's change shows through.
       if (!preferPending && preferredOverride !== undefined
         && store.state.registry.preferredEmail === preferredOverride) {
         preferredOverride = undefined;
@@ -1234,12 +1199,10 @@ export default {
       }
     }
 
-    /* ------------------------------------------------------------- initial */
 
     tokensTable = buildTokensTable();
     tokensSection.appendChild(tokensTable.el);
 
-    // Status + tokens first. History stays lazy until the disclosure opens.
     store.actions.crawler.loadStatus().then(() => {
       status = store.state.crawler.status;
       const p = status && status.progress;

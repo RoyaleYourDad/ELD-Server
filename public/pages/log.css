@@ -1,30 +1,3 @@
-/* ==========================================================================
-   LOG page — Admin (audit) and Guard (Truncks Guard alerts) segments
-   Owner: pages/log.css (loaded after primitives + shell)
-
-   The module builds its DOM entirely from shared `ui-*` primitives plus a
-   `data-page="log"` marker and `data-log` / `data-segment` hooks. It declares
-   no `log-*` classes, so this file binds the page layout to those real hooks
-   and also defines a matching set of `.log-*` alias classes so the page can
-   adopt them later without another CSS change.
-
-   Real hooks used:
-     [data-page="log"]                      page root
-     [data-page="log"] .ui-drawer-tabs      segment bar (role=tablist)
-     [data-page="log"] .ui-drawer-tab       Admin / Guard tabs
-     [data-page="log"] .ui-filterbar        search + filters + actions row
-     [data-page="log"] > .ui-count          Guard stats line
-     [data-page="log"] > .ui-toolbar        pager (Previous / Next / range)
-     [data-log="pager"]                     pager range text
-     [data-page="log"] .ui-expanded-cell    row expansion detail
-
-   Every value comes from tokens.css — no literal color, length or duration.
-   ========================================================================== */
-
-/* ==========================================================================
-   Segment bar — inline tabs, active underline, hover lift
-   ========================================================================== */
-
 .log-segments,
 [data-page="log"] > .ui-drawer-tabs {
   display: inline-flex;
@@ -44,7 +17,6 @@
   height: 100%;
   padding: 0 var(--sp-1);
   border: 0;
-  /* 2px underline asserted so the inline `border: 0` cannot win. */
   border-bottom: calc(var(--bw) * 2) solid transparent;
   background: transparent;
   font: inherit;
@@ -78,10 +50,6 @@
   font-weight: var(--fw-medium);
   border-bottom-color: var(--c-text-1);
 }
-
-/* ==========================================================================
-   Filter bar — one row on wide screens, search grows, actions right aligned
-   ========================================================================== */
 
 .log-filterbar,
 [data-page="log"] .ui-filterbar {
@@ -118,8 +86,6 @@
   font-variant-numeric: var(--numeric);
   color: var(--c-text-3);
 }
-
-/* Below 900px the bar stacks: search on its own line, filters/actions wrap. */
 @media (max-width: 899px) {
   .log-filterbar,
   [data-page="log"] .ui-filterbar {
@@ -147,10 +113,6 @@
   }
 }
 
-/* ==========================================================================
-   Table host and pager
-   ========================================================================== */
-
 .log-table,
 [data-page="log"] > div:has(> .ui-table-wrap) {
   min-width: 0;
@@ -172,8 +134,6 @@
   padding: 0 var(--sp-2);
   font-size: var(--fs-1);
 }
-
-/* Disabled pager buttons stay muted text on the default border, no re-tint. */
 [data-page="log"] > .ui-toolbar .ui-btn:disabled {
   background: transparent;
   border-color: var(--c-border-strong);
@@ -186,10 +146,6 @@
   font-variant-numeric: var(--numeric);
   color: var(--c-text-2);
 }
-
-/* ==========================================================================
-   Row expansion detail — surface panel, mono key/value grid, capped height
-   ========================================================================== */
 
 .log-detail,
 .log-expand,
@@ -226,8 +182,6 @@
   color: var(--c-text-1);
   overflow-wrap: anywhere;
 }
-
-/* Summary <pre> inside an expanded audit row. */
 .log-pre,
 [data-page="log"] .ui-expanded-cell pre {
   max-height: calc(var(--sp-16) * 3.75);
@@ -241,8 +195,6 @@
   overflow-wrap: anywhere;
   overflow: auto;
 }
-
-/* Ack failure line under the Ack control. */
 [data-page="log"] .ui-expanded-cell .ui-field-error,
 [data-page="log"] .ui-field-error {
   font-size: var(--fs-1);
@@ -250,24 +202,14 @@
   overflow-wrap: anywhere;
 }
 
-/* ==========================================================================
-   Export action and toasts
-   The CSV control is a secondary button; the download itself is invisible.
-   ========================================================================== */
-
 .log-csv,
 [data-page="log"] .ui-filter-right .ui-btn {
   white-space: nowrap;
 }
 
 .log-toast {
-  /* Toasts are rendered by the shared stack; alias kept for parity. */
   font-size: var(--fs-2);
 }
-
-/* ==========================================================================
-   Narrow viewport — no horizontal page scroll; tables scroll inside
-   ========================================================================== */
 
 @media (max-width: 599px) {
   [data-page="log"] > .ui-toolbar {

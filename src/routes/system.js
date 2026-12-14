@@ -1,14 +1,5 @@
 'use strict';
 
-// Health, audit log and the admin Server-Sent-Events stream.
-//
-//   GET /api/health   OPEN  - version, revision, counts
-//   GET /api/audit    admin - append-only admin write log, newest first
-//   GET /api/events   admin - SSE over the in-process bus
-//
-// The SSE stream is one connection per admin tab, capped at MAX_SUBSCRIBERS.
-// The initial `retry:` + `hello` event lets a client confirm the stream, and a
-// 15s `: ping` comment keeps proxies from idling the connection out.
 
 const express = require('express');
 const bus = require('../core/events');
@@ -43,13 +34,10 @@ router.get('/api/health', (req, res) => {
   });
 });
 
-// Read-only deployment flags for the console's legacy-client warning banner.
 router.get('/api/system/info', (req, res) => {
   res.json({
     version: SERVER_VERSION,
     legacyClients: process.env.ELD_ALLOW_LEGACY_CLIENTS === '1',
-    // Enforcement is ON unless explicitly disabled, so "=== '1'" would report
-    // false on a default install. Report the effective default instead.
     deviceRequired: process.env.ELD_REQUIRE_DEVICE !== '0',
   });
 });
@@ -79,7 +67,6 @@ router.get('/api/events', requireServerAdminApi, (req, res) => {
   res.setHeader('X-Accel-Buffering', 'no');
   if (res.flushHeaders) res.flushHeaders();
 
-  // Initial control lines: reconnect delay + a hello marker.
   res.write('retry: 3000\n\n');
   res.write(`event: hello\ndata: ${JSON.stringify({ at: new Date().toISOString(), subscribers: bus.subscriberCount() })}\n\n`);
 
@@ -100,8 +87,6 @@ router.get('/api/events', requireServerAdminApi, (req, res) => {
     try { subscriber.close(); } catch {}
   }
 
-  // Pump the subscriber's bounded queue onto the socket. A write failure (client
-  // gone) just closes this subscriber; it never bubbles up to the process.
   (async () => {
     try {
       for await (const msg of subscriber) {
@@ -110,7 +95,6 @@ router.get('/api/events', requireServerAdminApi, (req, res) => {
         res.write(`event: ${msg.event}\ndata: ${payload}\n\n`);
       }
     } catch {
-      // Ignore: the socket is gone.
     } finally {
       cleanup();
     }

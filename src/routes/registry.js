@@ -1,15 +1,5 @@
 'use strict';
 
-// Rtelogs token registry: the extension hands off its bearer token, and admins
-// pick which account the driver-index crawler uses.
-//
-//   POST   /api/registry/handoff        OPEN - no auth, no passwords
-//   GET    /api/registry/list           admin
-//   POST   /api/registry/prefer         admin
-//   DELETE /api/registry/:email         admin
-//
-// The handoff route is unauthenticated and writes to disk, so it is rate
-// limited. It never echoes the token back.
 
 const crypto = require('crypto');
 const express = require('express');
@@ -23,8 +13,6 @@ const { createRateLimiter } = require('../core/rate-limit');
 const { requireDevice, jsonBody } = require('../middleware/device-auth');
 const { audit, requireServerAdminApi } = require('../spine');
 
-// Constant-time check of the optional deployment-wide handoff secret. When
-// ELD_HANDOFF_SECRET is unset the route keeps its legacy open behaviour.
 function secretMatches(req) {
   const expected = process.env.ELD_HANDOFF_SECRET;
   if (!expected) return true;
@@ -40,8 +28,6 @@ function secretMatches(req) {
   }
 }
 
-// A handoff is only allowed for an employee already configured on this server.
-// The token proves the account is live; the config row proves it is ours.
 function isConfiguredEmployee(email) {
   const config = store.get();
   const employees = config && Array.isArray(config.employees) ? config.employees : [];
@@ -54,8 +40,6 @@ function isConfiguredEmployee(email) {
   );
 }
 
-// One live probe against Rtelogs before the token is written. A token that
-// cannot be proven here never reaches the registry.
 async function probeToken(token) {
   if (String(process.env.ELD_HANDOFF_TRUST || '') === '1') return { ok: true };
   try {
@@ -73,8 +57,6 @@ async function probeToken(token) {
   }
 }
 
-// 30 requests / minute / IP is far above what any real install needs (one POST
-// per SW wake, ~2/hour) and far below disk-stress levels.
 const handoffRateLimited = createRateLimiter({
   limit: 30,
   windowMs: 60_000,
@@ -82,8 +64,6 @@ const handoffRateLimited = createRateLimiter({
   onLimit: () => metrics.countRateLimit('handoff'),
 });
 
-// Seeded from the persisted registry: a restart with tokens already present
-// must NOT look like the empty -> non-empty transition (no spurious kick).
 let firstTokenSeen = registry.hasAnyToken();
 
 const router = express.Router();
@@ -111,13 +91,10 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
     return res.status(400).json({ ok: false, error: 'Host too long.' });
   }
 
-  // Only emails that exist on this server's employee list may create a bucket;
-  // anything else is a 404 so junk buckets cannot be seeded.
   if (!isConfiguredEmployee(email)) {
     return res.status(404).json({ ok: false, error: 'Unknown employee email.' });
   }
 
-  // Prove the token before it can touch disk. Nothing is stored on failure.
   const probe = await probeToken(token);
   if (probe.networkError) {
     return res.status(502).json({ ok: false, error: 'Token verification unavailable.' });
@@ -126,14 +103,9 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
     return res.status(400).json({ ok: false, error: 'token rejected' });
   }
 
-  // FIRST-TOKEN KICK: when the registry transitions empty -> non-empty, kick an
-  // immediate index build so the very first login produces a usable index
-  // within seconds instead of waiting up to 6 h for the next tick.
   const hadToken = registry.hasAnyToken();
 
-  // Upsert per email (newest updatedAt wins); the store caps buckets at 100.
   registry.upsert({ email, token, host });
-  // Never echo the token back.
   res.json({ ok: true });
 
   try {
@@ -174,8 +146,6 @@ router.post('/api/registry/prefer', requireServerAdminApi, ...jsonBody('64kb'), 
     audit(req, { action: 'registry.prefer', target: email, outcome: 'rejected' });
     return res.status(400).json({ ok: false, error: r.error });
   }
-  // Picking a specific account changes which token the crawler should use -
-  // kick a build so the switch takes effect now instead of at the next tick.
   if (r.preferredEmail) crawler.build();
   res.json({ ok: true, preferredEmail: r.preferredEmail });
   audit(req, {

@@ -1,18 +1,5 @@
 'use strict';
 
-// Admin History page: which PC, at what time, as which user, on which
-// application, did what.
-//
-//   GET /api/admin/device-history
-//     -> { ok, devices: [{ ...device row, lastActivityAt, sessionCount,
-//                          users, counts }], generatedAt }
-//        Every approved-or-revoked device, most recently active first.
-//
-//   GET /api/admin/device-history/:deviceId?portal=&email=&limit=
-//     -> { ok, device, sessions: [{ portal, email, name, start, end, counts,
-//                                   entries, entriesTruncated? }] }
-//        Sessions newest first. A session is one continuous signed-in period
-//        of one portal account on that PC (see core/device-activity.js).
 
 const express = require('express');
 const deviceStore = require('../core/device-store');
@@ -25,7 +12,6 @@ router.get('/api/admin/device-history', requireServerAdminApi, (req, res) => {
   const devices = deviceStore.listDevices({ includeRevoked: true });
   const summary = new Map(activity.overview().map((row) => [row.deviceId, row]));
 
-  // A device with approvals but no recorded activity yet still deserves a row.
   const rows = devices.map((device) => {
     const stats = summary.get(device.deviceId) || {
       deviceId: device.deviceId,

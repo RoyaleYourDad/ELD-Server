@@ -1,15 +1,7 @@
-/* ==========================================================================
-   ELD Tools Hub — UI primitives (vanilla ES module)
-   No framework, no build, no dependencies. Exports DOM factories.
-   All styling comes from tokens.css via primitives.css.
-   ========================================================================== */
 
 let uid = 0;
 const nextId = (prefix) => `${prefix}-${++uid}`;
 
-/* --------------------------------------------------------------------------
-   Tiny DOM helper. Never injects HTML strings.
-   -------------------------------------------------------------------------- */
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -20,9 +12,6 @@ export function el(tag, props = {}, ...children) {
     else if (key === 'style' && typeof value === 'object') {
       for (const [prop, val] of Object.entries(value)) {
         if (val == null) continue;
-        /* setProperty needs kebab-case CSS names, but callers write camelCase
-           (fontSize, fontFamily, whiteSpace, …) which the browser silently
-           discards. Normalise so inline styles actually apply. */
         const cssProp = prop.startsWith('--') ? prop : prop.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
         node.style.setProperty(cssProp, String(val));
       }
@@ -32,7 +21,6 @@ export function el(tag, props = {}, ...children) {
         if (typeof handler === 'function') node.addEventListener(event, handler);
       }
     } else if (/^on[A-Z]/.test(key) && typeof value === 'function') {
-      /* camelCase handler props: onClick, onInput, onChange, onKeydown, … */
       node.addEventListener(key.slice(2).toLowerCase(), value);
     } else if (key === 'attrs' && typeof value === 'object') {
       for (const [attr, val] of Object.entries(value)) {
@@ -83,9 +71,6 @@ const CHEVRON_DOWN = 'M2 4l3 3 3-3';
 const CHEVRON_UP = 'M2 7l3-3 3 3';
 const CHEVRON_RIGHT = 'M4 2l3 3-3 3';
 
-/* --------------------------------------------------------------------------
-   Formatting
-   -------------------------------------------------------------------------- */
 
 const EM_DASH = '\u2014';
 
@@ -148,9 +133,6 @@ function getField(row, key) {
   return String(key).split('.').reduce((acc, part) => (acc == null ? undefined : acc[part]), row);
 }
 
-/* --------------------------------------------------------------------------
-   Inline indicators: badge, toggle, spinner-free skeleton
-   -------------------------------------------------------------------------- */
 
 const TONES = new Set(['neutral', 'success', 'warning', 'danger']);
 
@@ -182,9 +164,6 @@ export function toggle({ checked = false, disabled = false, label = 'Toggle', ti
   return button;
 }
 
-/* --------------------------------------------------------------------------
-   Buttons
-   -------------------------------------------------------------------------- */
 
 const VARIANTS = new Set(['primary', 'secondary', 'ghost', 'danger']);
 
@@ -210,9 +189,6 @@ export function button(label, {
   return node;
 }
 
-/* --------------------------------------------------------------------------
-   Inputs & fields
-   -------------------------------------------------------------------------- */
 
 export function input({
   type = 'text',
@@ -347,9 +323,6 @@ export function field({ label, input: control, hint, error, required = false, id
   return wrap;
 }
 
-/* --------------------------------------------------------------------------
-   Skeleton / empty / error states
-   -------------------------------------------------------------------------- */
 
 export function skeleton({ rows = 3, block = false } = {}) {
   const wrap = el('div', { class: block ? 'ui-skeleton ui-skeleton--blocks' : 'ui-skeleton', attrs: { 'aria-hidden': 'true' } });
@@ -376,9 +349,6 @@ export function errorState({ message, retry, retryLabel = 'Retry' } = {}) {
   );
 }
 
-/* --------------------------------------------------------------------------
-   Focus utilities
-   -------------------------------------------------------------------------- */
 
 const FOCUSABLE = [
   'a[href]',
@@ -434,11 +404,6 @@ export function restoreFocus(target) {
   else run();
 }
 
-/* --------------------------------------------------------------------------
-   View preservation: keep caret, focus and scroll across an unavoidable
-   re-render. Identity is a structural path plus, when the node lives in a
-   keyed row, its data-row-key + cell index (survives row reordering).
-   -------------------------------------------------------------------------- */
 
 function pathOf(node, root) {
   const path = [];
@@ -478,10 +443,6 @@ function isFieldNode(node) {
   return !!node && (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT');
 }
 
-/**
- * Capture the focused element (and caret) inside `root`. Returns null when
- * focus is outside `root` so callers never steal focus from elsewhere.
- */
 export function captureFocus(root = document) {
   const node = document.activeElement;
   if (!node || node === document.body || !root.contains(node)) return null;
@@ -510,11 +471,9 @@ function applyCaret(node, saved) {
     if (node.tagName === 'SELECT') return;
     node.setSelectionRange(start, end);
   } catch {
-    /* input types without selection support */
   }
 }
 
-/** Restore a `captureFocus` snapshot. Safe to call when nothing moved. */
 export function restoreFocusState(saved, root = document) {
   if (!saved) return;
   let node = nodeAtPath(root, saved.path);
@@ -536,10 +495,6 @@ export function restoreFocusState(saved, root = document) {
   applyCaret(node, saved);
 }
 
-/**
- * Capture scroll offsets of `document.scrollingElement` and every scrolled
- * descendant of `root`, keyed by structural path.
- */
 export function captureScroll(root = document.body) {
   const offsets = [];
   const doc = document.scrollingElement || document.documentElement;
@@ -553,7 +508,6 @@ export function captureScroll(root = document.body) {
   return offsets;
 }
 
-/** Restore a `captureScroll` snapshot, clamping to the new content height. */
 export function restoreScrollState(saved, root = document.body) {
   if (!saved || !saved.length) return;
   const doc = document.scrollingElement || document.documentElement;
@@ -572,10 +526,6 @@ export function restoreScrollState(saved, root = document.body) {
   }
 }
 
-/**
- * Run `render` while preserving focus, caret, and scroll positions.
- * Use around a full subtree rebuild; keyed updates should not need it.
- */
 export function preserveView(root, render) {
   const focus = captureFocus(root);
   const scroll = captureScroll(root);
@@ -587,10 +537,6 @@ export function preserveView(root, render) {
   }
 }
 
-/**
- * Cheap change-detection signature for a tuple of consumed store fields.
- * Objects/arrays are JSON-encoded; primitives are stringified.
- */
 export function signature(values) {
   const parts = [];
   for (const value of values) {
@@ -609,8 +555,6 @@ function lockScroll(locked) {
   document.body.style.overflow = scrollLocks > 0 ? 'hidden' : '';
 }
 
-/* Mark every body child inert except the overlay stack (drawer under modal
-   stays inert while the modal is on top). Original inert state is restored. */
 const overlayStack = [];
 
 function applyInert() {
@@ -643,9 +587,6 @@ function setBackgroundInert(overlay, inert) {
   }
 }
 
-/* --------------------------------------------------------------------------
-   Table
-   -------------------------------------------------------------------------- */
 
 function sortValue(value) {
   if (value == null) return '';
@@ -717,9 +658,6 @@ export function createTable({
     ? columns.slice()
     : columns.concat([{ key: '__actions', label: 'Actions', width: 96, align: 'right', kind: 'actions' }]);
 
-  /* Columns with `hideBelow` drop entirely (not scrolled) once the viewport is
-     narrower than the breakpoint. Their data stays reachable in the row Drawer.
-     `effectiveColumns` is recomputed by a single resize listener. */
   let viewportWidth = typeof window !== 'undefined' ? window.innerWidth : Infinity;
   let effectiveColumns = filterColumns();
 
@@ -968,7 +906,6 @@ export function createTable({
       }
       menu.appendChild(item);
     }
-    /* Portalled to <body> so table overflow containers cannot clip it. */
     document.body.appendChild(menu);
     const rect = trigger.getBoundingClientRect();
     menu.style.setProperty('position', 'fixed');
@@ -1018,7 +955,6 @@ export function createTable({
     return tr;
   }
 
-  /* Keyed row cache: key -> { tr, rowSig, cellSigs, row } */
   const rowNodes = new Map();
   let lastPaintSig = null;
   let lastRowSig = null;
@@ -1040,9 +976,6 @@ export function createTable({
       return JSON.stringify([value ?? null, checked, disabled]);
     }
     if (typeof col.render === 'function') {
-      /* A custom renderer may depend on any row field. The full row signature
-         is the only sound comparison; rows are small and this is still far
-         cheaper than rebuilding the DOM. */
       return rowSignature(row);
     }
     return JSON.stringify(value ?? null);
@@ -1195,17 +1128,12 @@ export function createTable({
     state.focusIndex = Math.max(0, Math.min(state.focusIndex, state.rows.length - 1));
     tbody.classList.toggle('ui-tbody--refetch', state.loading === 'refetch' && !state.error);
 
-    /* Drop any skeleton/state placeholder rows left over from a previous paint.
-       They live outside rowNodes (which is clear()ed by renderStateRows), so the
-       keyed reconciliation below would otherwise leave them stranded under the
-       real rows. */
     for (const stale of tbody.querySelectorAll('.ui-tr--skeleton, .ui-tr--state')) {
       stale.remove();
     }
 
     const desiredSet = new Set(state.rows.map(keyOf));
 
-    /* Remove rows whose key vanished (and their expansion row). */
     for (const [key, entry] of rowNodes) {
       if (!desiredSet.has(key)) {
         entry.tr.remove();
@@ -1214,8 +1142,6 @@ export function createTable({
       }
     }
 
-    /* Reuse keyed nodes. Rows are only moved when their order actually
-       changed, so an unchanged table produces zero mutation records. */
     const desiredNodes = [];
     state.rows.forEach((row, index) => {
       const key = keyOf(row);
@@ -1227,7 +1153,6 @@ export function createTable({
         patchRow(entry, row, index);
       }
 
-      /* Expanded detail is owned by the keyed entry, not rebuilt per paint. */
       const wantsExpanded = expansion.enabled && state.expandedKey === key;
       if (wantsExpanded && !entry.expandedTr) {
         entry.expandedTr = makeExpanded(row);
@@ -1253,7 +1178,6 @@ export function createTable({
     syncHeaderCheckbox();
   }
 
-  /* Selection changes patch existing rows; they never rebuild the table. */
   function syncSelectionVisuals() {
     for (const [key, entry] of rowNodes) {
       const selected = state.selected.has(key);
@@ -1365,7 +1289,6 @@ export function createTable({
     if (target) target.focus();
   }
 
-  /* ---- delegated listeners: attached exactly once ---- */
 
   wrap.addEventListener('click', (event) => {
     const sortBtn = event.target.closest('[data-sort-key]');
@@ -1509,8 +1432,6 @@ export function createTable({
         if (!valid.has(key)) state.selected.delete(key);
       }
 
-      /* Skip the DOM pass when nothing the table renders actually changed.
-         This is what makes identical background polls free. */
       const paintSig = JSON.stringify({
         keys: state.rows.map(keyOf),
         loading: state.loading,
@@ -1559,9 +1480,6 @@ export function createTable({
   return handle;
 }
 
-/* --------------------------------------------------------------------------
-   Drawer
-   -------------------------------------------------------------------------- */
 
 export function createDrawer({
   title,
@@ -1836,9 +1754,6 @@ export function createDrawer({
   return handle;
 }
 
-/* --------------------------------------------------------------------------
-   Modal & confirm
-   -------------------------------------------------------------------------- */
 
 export function createModal({
   title,
@@ -2093,9 +2008,6 @@ export function createConfirm({
   });
 }
 
-/* --------------------------------------------------------------------------
-   Filter bar
-   -------------------------------------------------------------------------- */
 
 function formatDay(iso) {
   if (!iso) return '';
@@ -2431,9 +2343,6 @@ export function createFilterBar({
   return handle;
 }
 
-/* --------------------------------------------------------------------------
-   Toast
-   -------------------------------------------------------------------------- */
 
 const TOAST_KINDS = new Set(['neutral', 'success', 'danger']);
 let toastStack = null;
@@ -2546,9 +2455,6 @@ export function toast(message, { kind = 'neutral', undo = null, duration = null,
   return entry;
 }
 
-/* --------------------------------------------------------------------------
-   Exports summary (also used by kit.html)
-   -------------------------------------------------------------------------- */
 
 export default {
   el,

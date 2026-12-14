@@ -1,9 +1,3 @@
-/**
- * SYSTEM page — Backups · Sessions · Server.
- *
- * Vanilla ES module. All network I/O goes through the store / api client; this
- * module never calls `fetch` itself. Layout and copy come from docs/IA.md §2.5.
- */
 import {
   el,
   createTable,
@@ -20,7 +14,6 @@ import {
 import { api } from '../data/client.js';
 import { store } from '../data/store.js';
 
-/* --------------------------------------------------------------- utilities */
 
 const SEGMENTS = [
   { id: 'backups', label: 'Backups' },
@@ -32,9 +25,6 @@ const SEGMENTS = [
 
 const EM = '\u2014';
 
-/* Cheap slice gate: `changed('health', sig)` returns false when the tuple of
-   consumed store fields is byte-identical, so unrelated store notifications
-   (toasts, selection, another page's fetch) never touch this page's DOM. */
 const sliceSigs = new Map();
 function changed(name, sig) {
   if (sliceSigs.get(name) === sig) return false;
@@ -227,12 +217,10 @@ function disclosure(summaryLabel, onOpen) {
   return { el: el('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' } }, trigger, body), body, trigger };
 }
 
-/* ------------------------------------------------------------------- mount */
 
 export default {
   mount({ segment }) {
     const active = SEGMENTS.some((s) => s.id === segment) ? segment : 'backups';
-    /* Per-mount gate cache: a remount must not inherit stale signatures. */
     sliceSigs.clear();
     const page = el('section', { class: 'ui-page', dataset: { page: 'system', segment: active } },
       segmentBar(active));
@@ -251,9 +239,6 @@ export default {
       return id;
     };
 
-    /* ================================================================== */
-    /* Backups                                                            */
-    /* ================================================================== */
     if (active === 'backups') {
       const historyKey = viewKey('configHistory', { limit: 50 });
 
@@ -616,9 +601,6 @@ export default {
         applyBtn.disabled = plan.valid !== true;
       }
 
-      /* Restore from a JSON file the admin downloaded earlier. The server
-         validates the bundle and returns the same plan shape as a stored
-         backup; nothing is written until the admin confirms. */
       async function startBackupImport(file) {
         let bundle;
         try {
@@ -693,7 +675,7 @@ export default {
         unmount() {
           running = false;
           timers.forEach((id) => { clearInterval(id); clearTimeout(id); });
-          cleanups.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+          cleanups.forEach((fn) => { try { fn(); } catch {   } });
           revisionsTable.destroy();
           backupsTable.destroy();
         },
@@ -703,9 +685,6 @@ export default {
       };
     }
 
-    /* ================================================================== */
-    /* Sessions                                                           */
-    /* ================================================================== */
     if (active === 'sessions') {
       const banner = el('div', {
         class: 'ui-banner ui-banner--danger',
@@ -718,9 +697,6 @@ export default {
         caption: 'Sessions',
         rowKey: 'id',
         columns: [
-          /* ID stays clean and fully readable; the "this session" cue lives in
-             its own fixed-width column so it can never be squeezed by a
-             narrow ID cell (table-layout: fixed would otherwise clip it). */
           { key: 'id', label: 'ID', width: 110, align: 'left', kind: 'mono' },
           {
             key: '__current', label: 'Session', width: 130, align: 'left', kind: 'text',
@@ -759,7 +735,6 @@ export default {
 
       const tableCol = el('div', {}, sessionsTable.el, caption);
 
-      /* ---- password form (fixed column) ---- */
       const currentInput = input({ type: 'password', autocomplete: 'current-password' });
       const newInput = input({ type: 'password', autocomplete: 'new-password', minLength: 12 });
       const labelInput = input({ type: 'text', maxLength: 40 });
@@ -910,14 +885,11 @@ export default {
         }
       }
 
-      /* ---- lockout banner + live countdown ---- */
       let countdownTimer = null;
       let lockoutSig = null;
       function renderLockout() {
         const lockout = store.state.auth.lockout;
         const until = lockout && Number.isFinite(lockout.until) ? lockout.until : null;
-        /* Only the lockout timestamp can change this banner. Every other store
-           write (health/jobs/sessions toasts…) must not touch it. */
         if (!changed('lockout', String(until))) return;
         if (!until) {
           banner.style.display = 'none';
@@ -968,7 +940,7 @@ export default {
           timers.forEach((id) => { clearInterval(id); clearTimeout(id); });
           clearRetry();
           if (countdownTimer) clearInterval(countdownTimer);
-          cleanups.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+          cleanups.forEach((fn) => { try { fn(); } catch {   } });
           sessionsTable.destroy();
         },
         onEvent(event) {
@@ -981,9 +953,6 @@ export default {
       };
     }
 
-    /* ================================================================== */
-    /* Vehicles warning                                                   */
-    /* ================================================================== */
     if (active === 'warning') {
       const enabledBox = el('input', {
         type: 'checkbox',
@@ -1102,7 +1071,7 @@ export default {
         unmount() {
           running = false;
           timers.forEach((id) => { clearInterval(id); clearTimeout(id); });
-          cleanups.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+          cleanups.forEach((fn) => { try { fn(); } catch {   } });
         },
         onEvent(event) {
           if (event && event.type === 'config.changed') {
@@ -1112,9 +1081,6 @@ export default {
       };
     }
 
-    /* ================================================================== */
-    /* Devices                                                            */
-    /* ================================================================== */
     if (active === 'devices') {
       const intro = el('div', { class: 'sys-device-note' },
         el('div', { text: 'Device approval and access', class: 'sys-device-note-title' }),
@@ -1415,11 +1381,9 @@ export default {
         }
       }
 
-      /* ------------------------------------------------ device history */
 
       const PORTAL_LABELS = { rtelogs: 'Rtelogs', zms: 'ZMS' };
 
-      /** "Signed in" cell: the latest portal account per product, newest first. */
       function identitiesCell(raw) {
         const identities = raw && typeof raw === 'object' ? raw : {};
         const parts = [];
@@ -1434,11 +1398,6 @@ export default {
         return el('span', { class: 'sys-device-identities', text: parts.join(' · ') });
       }
 
-      /**
-       * Presence grid: one row per hour (newest first) with the portal
-       * accounts that were signed in during it. Built from the identity
-       * entries — a sign-in lasts until the next sign-in on the same portal.
-       */
       function presenceByHour(entries, hours = 48) {
         const now = Date.now();
         const intervals = [];
@@ -1452,13 +1411,18 @@ export default {
           list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
           for (let i = 0; i < list.length; i += 1) {
             const start = Date.parse(list[i].at);
-            const end = i + 1 < list.length ? Date.parse(list[i + 1].at) : now;
+            // Cap each interval at 2h of silence, same as the History page's
+            // SESSION_GAP_MS clustering. Without the cap, the newest report of
+            // a user who never came back stretches to "now" and the Devices
+            // modal shows them present forever.
+            const next = i + 1 < list.length ? Date.parse(list[i + 1].at) : now;
+            const end = Math.min(next, start + 2 * 60 * 60 * 1000, now);
             intervals.push({
               portal,
               email: list[i].email,
               name: list[i].name,
               start,
-              end: Math.min(Number.isFinite(end) ? end : now, now),
+              end: Number.isFinite(end) ? end : now,
             });
           }
         }
@@ -1651,15 +1615,12 @@ export default {
         unmount() {
           running = false;
           timers.forEach((id) => { clearInterval(id); clearTimeout(id); });
-          cleanups.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+          cleanups.forEach((fn) => { try { fn(); } catch {   } });
           devicesTable.destroy();
         },
       };
     }
 
-    /* ================================================================== */
-    /* Server                                                             */
-    /* ================================================================== */
     const healthBody = el('div');
     const healthWrap = panel(el('div', { style: { display: 'flex', flexDirection: 'column' } }, healthBody));
 
@@ -1812,7 +1773,6 @@ export default {
       }
     }
 
-    /* Per-job run feedback survives the post-run refetch (which rebuilds rows). */
     const jobFeedback = new Map();
 
     function jobLine(job) {
@@ -2014,7 +1974,6 @@ export default {
     loadHealth();
     loadJobs();
     loadStorage();
-    // Metrics stay lazy: the disclosure triggers the first request.
     addTimer(() => loadHealth(), 15000);
     addTimer(() => loadJobs(), 10000);
     addTimer(() => loadStorage(), 30000);
@@ -2024,7 +1983,7 @@ export default {
       unmount() {
         running = false;
         timers.forEach((id) => { clearInterval(id); clearTimeout(id); });
-        cleanups.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+        cleanups.forEach((fn) => { try { fn(); } catch {   } });
         storageTable.destroy();
         metricsTable.destroy();
       },

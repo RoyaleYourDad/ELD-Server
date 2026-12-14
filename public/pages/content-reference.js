@@ -1,17 +1,5 @@
-/**
- * Content page — in-UI template reference.
- *
- * The wording is derived from server/docs/TEMPLATES.md, which in turn is
- * derived from tools/copy-info/lib/template-renderer.js. If the engine
- * changes, update the docs first and mirror the change here.
- *
- * The panel is a plain, collapsible card that lives in the editor column.
- * It is not a drawer or a modal: it never covers the editor, so the sticky
- * Save bar stays reachable while inserting variables.
- */
 import { el, input } from '../primitives.js';
 
-// Generated from tools/copy-info/lib/default-templates.js VARIABLE_CATALOG. Regenerate when the catalog changes.
 export const VARIABLE_GROUPS = [
   {
     group: 'Operator',
@@ -214,7 +202,6 @@ export const VARIABLE_GROUPS = [
   }
 ];
 
-/** The four constructs the engine understands, nothing else. */
 export const TEMPLATE_SYNTAX = [
   {
     syntax: '{{path}}',
@@ -248,10 +235,6 @@ export const TEMPLATE_SYNTAX = [
   },
 ];
 
-/**
- * What the engine does not support, plus the traps that surprise authors.
- * Kept as one list because both belong in the panel's "Gotchas" section.
- */
 export const TEMPLATE_LIMITS = [
   {
     label: 'No else, unless, or with',
@@ -283,7 +266,6 @@ export const TEMPLATE_LIMITS = [
   },
 ];
 
-/** Paths that always render N/A — disabled in the picker. */
 export const UNUSABLE_VARS = [
   'delivery.latest.loadNumber',
   'profile.formNumber',
@@ -296,7 +278,6 @@ export const UNUSABLE_VAR_REASONS = {
   'certification.latest.signature': 'Always renders N/A: this is an internal file path, not display text.',
 };
 
-/** Paths that are arrays and can be used with #each. */
 export const ARRAY_VARS = ['pickup.list', 'pickup.allList', 'pickup.loads', 'days'];
 
 const unusableSet = new Set(UNUSABLE_VARS);
@@ -341,11 +322,6 @@ function gotchaBody() {
   return list;
 }
 
-/**
- * Build the reference panel. Returns `{ el, dispose }`; `dispose` removes the
- * listeners this panel owns (there are none on document/window, but the
- * contract keeps callers honest and future-proof).
- */
 export function buildReferencePanel({ onInsert } = {}) {
   const insert = typeof onInsert === 'function' ? onInsert : () => {};
 
@@ -461,8 +437,6 @@ export function buildReferencePanel({ onInsert } = {}) {
       visibleCount += groupVisible;
     }
     empty.hidden = visibleCount !== 0;
-    /* Reaching for a variable while searching should reveal the results, but
-       clearing the box must not force the section open again. */
     if (query) variables.open = true;
   }
 

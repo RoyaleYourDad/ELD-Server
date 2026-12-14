@@ -1,17 +1,5 @@
 'use strict';
 
-// Signed-request verification for enrolled devices.
-//
-// Canonical string (UTF-8, newline separated, no trailing newline):
-//   v1
-//   <METHOD uppercase>
-//   <path with query string, no origin>
-//   <hex sha256 of raw body; empty string when there is no body>
-//   <unix milliseconds>
-//   <nonce: 16 random bytes hex>
-//
-// ECDSA P-256 / SHA-256, base64url (no padding). WebCrypto emits raw r||s, so
-// the verifier uses dsaEncoding: 'ieee-p1363'. Every failure is closed.
 
 const crypto = require('crypto');
 
@@ -19,7 +7,6 @@ const MAX_SKEW_MS = 120_000;
 const NONCE_TTL_MS = 10 * 60 * 1000;
 const NONCE_LIMIT = 256;
 
-// deviceId -> Map(nonce -> expiresAt). Insertion order doubles as LRU order.
 const nonceCache = new Map();
 
 function bodyHash(rawBody) {
@@ -44,11 +31,9 @@ function canonicalString({ method, path, bodyHash: hash, ts, nonce }) {
 
 function decodeSignature(sig) {
   if (typeof sig !== 'string' || !sig) return null;
-  // base64url, no padding.
   if (!/^[A-Za-z0-9_-]+$/.test(sig)) return null;
   try {
     const buf = Buffer.from(sig, 'base64url');
-    // P-256 raw signature is exactly 64 bytes (r || s).
     if (buf.length !== 64) return null;
     return buf;
   } catch {
@@ -102,10 +87,6 @@ function purgeExpired(now) {
   }
 }
 
-/**
- * Validate the signed headers (format + timestamp skew + replay) without yet
- * touching a body. Returns the values needed to finish verification later.
- */
 function inspectRequest(req, device) {
   try {
     const tsRaw = req.get && req.get('x-eld-ts');
@@ -141,10 +122,6 @@ function inspectRequest(req, device) {
   }
 }
 
-/**
- * Verify the full signature over the canonical string. On success the nonce is
- * recorded so a replay is rejected. Fails closed on any error.
- */
 function verifyRequest({ device, method, path, ts, nonce, sig, rawBody }) {
   try {
     if (!device || !device.publicKeyJwk) return { ok: false, code: 'BAD_SIGNATURE' };
@@ -182,7 +159,6 @@ function verifyRequest({ device, method, path, ts, nonce, sig, rawBody }) {
   }
 }
 
-/** Tests only: drop every cached nonce. */
 function resetNonces() {
   nonceCache.clear();
 }

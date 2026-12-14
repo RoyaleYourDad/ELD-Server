@@ -1,24 +1,3 @@
-/**
- * ELD Tools — admin console shell.
- *
- * Boot → auth → hash-routed app. Vanilla ES modules; no framework, no build.
- *
- * Routes: #/people, #/content, #/index, #/log, #/system. A second hash
- * segment (#/people/marks) selects a page segment and is preserved across
- * reloads. Unknown routes redirect to #/people.
- *
- * Page contract
- * -------------
- *   registerPage(route, mountFn)
- *
- *   mountFn({ route, segment, navigate }) -> Element
- *                                        | { el, unmount?, onEvent? }
- *
- * If no page is registered for a route, the shell dynamically imports
- * `../pages/<name>.js` and calls its default export `{ mount, unmount }`.
- * When that import fails or the page does not exist yet, the shell renders an
- * explicit "Not implemented" build-state via the emptyState primitive.
- */
 
 import { api } from '../data/client.js';
 import { onAuthFailure } from '../data/client.js';
@@ -26,10 +5,6 @@ import { store } from '../data/store.js';
 import { emptyState } from '../primitives.js';
 import { renderAuth, openChangePassword } from './auth.js';
 
-/**
- * Canonical auth surface: `api.auth.*` from data/client.js. Page modules must
- * use the same shape (`api.auth.status()` etc.).
- */
 const auth = {
   status: () => api.auth.status(),
   verify: () => api.auth.verify(),
@@ -37,10 +12,8 @@ const auth = {
   listSessions: () => api.auth.listSessions(),
 };
 
-/** Status-strip sources, in IA order. */
 const STRIP_SOURCES = ['health', 'crawlerStatus', 'alertStats', 'backups'];
 
-/* ------------------------------------------------------------------- nav */
 
 const NAV = [
   { route: 'people', label: 'People', segment: 'directory', icon: 'people' },
@@ -78,7 +51,6 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>',
 };
 
-/* --------------------------------------------------------------- utilities */
 
 function h(tag, className, text) {
   const node = document.createElement(tag);
@@ -93,7 +65,6 @@ function svg(html) {
   return span.firstChild;
 }
 
-/** Reads a dotted path from the store, using `store.get` when available. */
 function readStore(path) {
   const source = store && store.state ? store.state : store;
   if (source && typeof source === 'object') {
@@ -108,12 +79,11 @@ function readStore(path) {
     try {
       const got = store.get(path);
       if (got !== undefined) return got;
-    } catch { /* store shape differs; fall through */ }
+    } catch {   }
   }
   return undefined;
 }
 
-/** First defined value across several plausible store shapes. */
 function readAny(...paths) {
   for (const path of paths) {
     const value = readStore(path);
@@ -140,16 +110,12 @@ function isEmDash(value) {
   return value === undefined || value === null || value === '';
 }
 
-/* ------------------------------------------------------------- page registry */
 
 const pages = new Map();
 let activeView = null;
 let activeRoute = null;
 let activeSegment = null;
 
-/**
- * Register a page for a route. See the module header for the mount contract.
- */
 export function registerPage(route, mountFn) {
   if (typeof mountFn !== 'function') throw new TypeError('registerPage expects a mount function');
   pages.set(route, mountFn);
@@ -160,7 +126,6 @@ async function loadPageModule(name) {
   return mod && mod.default ? mod.default : mod;
 }
 
-/** Build the not-implemented build state for an unregistered route. */
 function notImplemented(route, segment, detail) {
   const known = NAV_BY_ROUTE.has(route);
   const target = segment ? `${route}/${segment}` : route;
@@ -173,7 +138,7 @@ function notImplemented(route, segment, detail) {
       hint: detail ? `${body} ${detail}` : body,
     });
     if (node instanceof Element) return node;
-  } catch { /* fall through to the local build-state block */ }
+  } catch {   }
   const wrap = h('div', 'page-missing');
   wrap.append(
     h('p', 'page-missing-title', 'Not implemented in this build'),
@@ -201,7 +166,7 @@ let mountSeq = 0;
 async function mountInto(container, route, segment) {
   const seq = ++mountSeq;
   if (activeView && typeof activeView.unmount === 'function') {
-    try { activeView.unmount(); } catch { /* page cleanup must not block routing */ }
+    try { activeView.unmount(); } catch {   }
   }
   activeView = null;
   container.replaceChildren();
@@ -249,7 +214,7 @@ async function mountInto(container, route, segment) {
   }
   if (seq !== mountSeq) {
     if (typeof view.unmount === 'function') {
-      try { view.unmount(); } catch { /* ignore */ }
+      try { view.unmount(); } catch {   }
     }
     return;
   }
@@ -265,7 +230,6 @@ export function navigate(route, segment) {
   else location.hash = hash;
 }
 
-/* ------------------------------------------------------------------- routing */
 
 let appEl = null;
 let started = false;
@@ -311,7 +275,6 @@ function renderRoute() {
   }
 }
 
-/* --------------------------------------------------------------------- shell */
 
 function buildNav() {
   const nav = h('nav', 'nav');
@@ -392,7 +355,6 @@ function renderStatusStrip() {
   if (strip.dataset.sig === sig) return;
   strip.dataset.sig = sig;
 
-  /* revision */
   const revEl = strip.querySelector('[data-strip="revision"]');
   const revision = readAny('config.revision', 'health.revision');
   if (isEmDash(revision)) {
@@ -404,7 +366,6 @@ function renderStatusStrip() {
     revEl.title = 'Config revision';
   }
 
-  /* index */
   const indexEl = strip.querySelector('[data-strip="index"]');
   const crawlerStatus = readAny('crawler.status', 'index');
   const state = crawlerStatus && crawlerStatus.state;
@@ -431,7 +392,6 @@ function renderStatusStrip() {
   idot.setAttribute('aria-hidden', 'true');
   indexEl.replaceChildren(idot, document.createTextNode(label));
 
-  /* unacked alerts */
   const alertsEl = strip.querySelector('[data-strip="alerts"]');
   const unacked = readAny('alerts.stats.unacked', 'guard.unacked');
   if (isEmDash(unacked)) {
@@ -444,7 +404,6 @@ function renderStatusStrip() {
     alertsEl.classList.toggle('is-danger', n > 0);
   }
 
-  /* last backup */
   const backupEl = strip.querySelector('[data-strip="backup"]');
   const backups = readAny('backups.items', 'backups.backups');
   const modifiedAt = Array.isArray(backups) && backups[0] ? backups[0].modifiedAt : undefined;
@@ -466,7 +425,6 @@ function renderStatusStrip() {
 
 let sawLive = false;
 
-/** Canonical connection read: the store's `ui.connection` field. */
 function connectionKind() {
   return readStore('ui.connection');
 }
@@ -483,9 +441,6 @@ function renderConnection() {
     offline: ['Disconnected', 'offline'],
   };
   let entry = map[kind];
-  // Cold load: the store starts at `offline` before the SSE handshake. Until a
-  // connection has succeeded or a request has actually failed, say
-  // "Connecting…" instead of claiming the server is down.
   if (!entry || (kind === 'offline' && !sawLive && !hasOfflineError())) {
     entry = ['Connecting…', 'unknown'];
   }
@@ -504,14 +459,10 @@ function renderBanner() {
   if (!appEl) return;
   const bannerEl = appEl.querySelector('.banner');
   if (!bannerEl) return;
-  // Persistent outage banner, never blanking the page. The store starts
-  // `ui.connection` at `offline` before the SSE handshake, so only a real
-  // failed request OR a drop from an established live connection shows it.
   const offline = hasOfflineError() || (sawLive && connectionKind() === 'offline');
   bannerEl.hidden = !offline;
 }
 
-/* ------------------------------------------------------------------- session */
 
 async function fetchSessionId() {
   const fromStore = readAny('sessions.items');
@@ -531,12 +482,6 @@ async function fetchSessionId() {
   }
 }
 
-/* ------------------------------------------------------------------- theme
- * Three-state cycle: auto → light → dark → auto. `localStorage.theme` stores the
- * choice; absence (or anything unrecognised) means auto, which leaves
- * `data-theme` off <html> so the prefers-color-scheme fallback applies. The
- * inline bootstrap in index.html reads the same key before first paint.
- */
 
 const THEME_KEY = 'theme';
 const THEME_ORDER = ['auto', 'light', 'dark'];
@@ -562,7 +507,7 @@ function persistThemeMode(mode) {
   try {
     if (mode === 'auto') localStorage.removeItem(THEME_KEY);
     else localStorage.setItem(THEME_KEY, mode);
-  } catch { /* storage blocked; the in-page state still applies */ }
+  } catch {   }
 }
 
 function buildThemeToggle() {
@@ -685,8 +630,6 @@ async function signOut() {
   try {
     await auth.logout();
   } catch {
-    // A failed logout leaves a valid server session + cookie. Tell the user
-    // rather than pretending they are signed out.
     failed = true;
   }
   if (failed) {
@@ -698,7 +641,6 @@ async function signOut() {
   showLogin();
 }
 
-/* ---------------------------------------------------------------- app shell */
 
 function buildApp() {
   const shell = h('div', 'shell');
@@ -746,9 +688,6 @@ function buildApp() {
   });
   banner.append(retry);
 
-  /* Legacy unsigned-mode warning. Rendered only when /api/system/info is
-     present and reports that ELD_ALLOW_LEGACY_CLIENTS is on; dismissed for the
-     rest of the browser session. */
   const legacyBanner = h('div', 'banner banner--warning');
   legacyBanner.hidden = true;
   legacyBanner.setAttribute('role', 'status');
@@ -777,7 +716,6 @@ function buildApp() {
   return shell;
 }
 
-/* ------------------------------------------------------- legacy banner */
 
 const LEGACY_DISMISS_KEY = 'banner.legacyUnsigned.dismissed';
 
@@ -793,11 +731,9 @@ function dismissLegacyBanner() {
   try {
     sessionStorage.setItem(LEGACY_DISMISS_KEY, '1');
   } catch {
-    /* storage blocked: the banner still hides for this mount */
   }
 }
 
-/** Probe the optional info route; hide the banner when it is absent. */
 async function loadLegacyBanner() {
   if (!appEl) return;
   const node = appEl.querySelector('.banner--warning');
@@ -810,7 +746,6 @@ async function loadLegacyBanner() {
   try {
     info = await api.meta.info();
   } catch {
-    /* No /api/system/info in this build: skip rather than invent a flag. */
     node.hidden = true;
     return;
   }
@@ -855,7 +790,7 @@ function mountApp() {
         renderStatusStrip();
         renderBanner();
       });
-    } catch { /* store shape differs; events still drive updates */ }
+    } catch {   }
   }
 
   loadStripSources();
@@ -865,11 +800,11 @@ function mountApp() {
 function teardownApp() {
   stopEvents();
   if (typeof unsubscribeStore === 'function') {
-    try { unsubscribeStore(); } catch { /* ignore */ }
+    try { unsubscribeStore(); } catch {   }
   }
   unsubscribeStore = null;
   if (activeView && typeof activeView.unmount === 'function') {
-    try { activeView.unmount(); } catch { /* ignore */ }
+    try { activeView.unmount(); } catch {   }
   }
   activeView = null;
   activeRoute = null;
@@ -894,28 +829,24 @@ async function hydrateSession() {
   if (menuLabel) menuLabel.textContent = `Session ${id}`;
 }
 
-/* -------------------------------------------------------------------- events */
 
 let unsubscribeStore = null;
 let unsubscribeEvents = null;
 let refreshTimer = null;
 
-/** Load the four status-strip sources; failures leave the em dashes intact. */
 function loadStripSources() {
   if (!store || typeof store.load !== 'function') return;
   for (const name of STRIP_SOURCES) {
     try {
       const p = store.load(name);
       if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch { /* a source that cannot load leaves its value unknown */ }
+    } catch {   }
   }
 }
 
 function startEvents() {
   unsubscribeEvents = null;
 
-  // The store owns the SSE lifecycle: it sets `ui.connection` and refreshes
-  // the resources each event touches.
   if (store && typeof store.attachEvents === 'function') {
     try {
       unsubscribeEvents = store.attachEvents({
@@ -923,13 +854,12 @@ function startEvents() {
           renderStatusStrip();
           renderBanner();
           if (activeView && typeof activeView.onEvent === 'function') {
-            try { activeView.onEvent(event); } catch { /* contained */ }
+            try { activeView.onEvent(event); } catch {   }
           }
         },
       });
     } catch { unsubscribeEvents = null; }
   } else if (api && typeof api.subscribeEvents === 'function') {
-    // Fallback: build the client directly if the store does not wire it.
     try {
       const handle = api.subscribeEvents({
         onOpen: () => store.setConnected && store.setConnected(true, 'live'),
@@ -939,7 +869,7 @@ function startEvents() {
           renderStatusStrip();
           renderBanner();
           if (activeView && typeof activeView.onEvent === 'function') {
-            try { activeView.onEvent(event); } catch { /* contained */ }
+            try { activeView.onEvent(event); } catch {   }
           }
         },
       });
@@ -947,7 +877,6 @@ function startEvents() {
     } catch { unsubscribeEvents = null; }
   }
 
-  // 60s fallback refetch of the strip sources when live events are down.
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = setInterval(() => {
     if (readAny('ui.connection') !== 'live') loadStripSources();
@@ -958,19 +887,18 @@ function startEvents() {
 
 function stopEvents() {
   if (typeof unsubscribeEvents === 'function') {
-    try { unsubscribeEvents(); } catch { /* ignore */ }
+    try { unsubscribeEvents(); } catch {   }
   }
   unsubscribeEvents = null;
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = null;
 }
 
-/* ---------------------------------------------------------------- auth screens */
 
 let authCleanup = null;
 
 function clearAuth() {
-  if (authCleanup) { try { authCleanup(); } catch { /* ignore */ } }
+  if (authCleanup) { try { authCleanup(); } catch {   } }
   authCleanup = null;
   const root = document.getElementById('app');
   if (root) root.replaceChildren();
@@ -1002,7 +930,6 @@ function showLogin(lockoutUntil) {
   root.append(node);
 }
 
-/* ---------------------------------------------------------------------- boot */
 
 function renderFatal(message) {
   const root = document.getElementById('app');
@@ -1048,9 +975,6 @@ async function boot() {
     await auth.verify();
     mountApp();
   } catch (err) {
-    // A 503 here means the server itself is unavailable, NOT that no password
-    // is set: status.hasPassword === false already routed to setup above. A
-    // transient 503 must never tell a configured admin to set a password.
     if (err && err.kind === 'unavailable') {
       renderFatal('The server is temporarily unavailable. Try again in a moment.');
       return;
@@ -1059,13 +983,9 @@ async function boot() {
   }
 }
 
-/* --------------------------------------------------------------------- start */
 
 window.addEventListener('hashchange', renderRoute);
 
-// Any 401 from the API (expired/revoked session) tears the app down to login
-// rather than leaving stale data on screen with inline errors. Guarded so a
-// burst of concurrent 401s only shows the login screen once.
 let authTeardown = false;
 onAuthFailure(() => {
   if (authTeardown) return;
@@ -1083,8 +1003,6 @@ onAuthFailure(() => {
   }
 });
 
-// Persisted lockout: if status reports lockout.until, the login countdown is
-// already armed above. Esc at the root is deliberately inert.
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && appEl) {
     const trigger = appEl.querySelector('.session-trigger');

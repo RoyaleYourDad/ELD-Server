@@ -1,15 +1,5 @@
 'use strict';
 
-// In-process pub/sub event bus for the config server.
-//
-// Zero dependencies. Subscribers are Server-Sent-Events clients (see the
-// ADMIN-GATED GET /api/events route in server.js) but nothing here knows about
-// HTTP: a subscriber is a bounded queue plus an async iterator.
-//
-// Slow-client discipline: every subscriber has a fixed-size queue (MAX_QUEUE).
-// When a client lags behind, the OLDEST unconsumed event is dropped so one
-// stalled reader can never grow the process's memory without bound. Publishing
-// to a subscriber NEVER throws - a broken client is just a no-op.
 
 const MAX_SUBSCRIBERS = 20;
 const MAX_QUEUE = 500;
@@ -36,10 +26,9 @@ function createSubscriber() {
   const subscriber = {
     id: nextId++,
 
-    /** Bounded push. Returns false when the subscriber is already closed. */
     send(event, data) {
       if (closed) return false;
-      if (queue.length >= MAX_QUEUE) queue.shift(); // drop-oldest
+      if (queue.length >= MAX_QUEUE) queue.shift();
       queue.push({ event: String(event), data });
       wake();
       return true;
@@ -86,19 +75,16 @@ function createSubscriber() {
   return subscriber;
 }
 
-/** Returns a new subscriber, or null when the concurrent-client cap is hit. */
 function subscribe() {
   if (subscribers.size >= MAX_SUBSCRIBERS) return null;
   return createSubscriber();
 }
 
-/** Fire-and-forget publish. Never throws. */
 function emit(event, data) {
   for (const sub of Array.from(subscribers)) {
     try {
       sub.send(event, data);
     } catch {
-      // A misbehaving subscriber must never take the emitter down.
       try {
         sub.close();
       } catch {}
@@ -128,8 +114,6 @@ const bus = {
   closeAll,
 };
 
-// Express middleware: expose the bus on every request as req.bus so route
-// handlers can `req.bus.emit(...)` without importing this module directly.
 bus.middleware = () => (req, res, next) => {
   req.bus = bus;
   next();

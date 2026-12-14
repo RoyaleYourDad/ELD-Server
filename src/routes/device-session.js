@@ -1,16 +1,5 @@
 'use strict';
 
-// Device-reported portal identity.
-//
-//   POST /api/device/identity   { portal, email, name? }
-//
-// An approved device tells the server which portal account is signed in on
-// that machine right now ('rtelogs' or 'zms'). A PC is never bound to an
-// employee: this report IS the actor attribution, so the console can show
-// "this hour this person was on this PC and did this". The extension sends it
-// on identity change and as an hourly heartbeat; the email is read from the
-// portal page itself, so it is identity-by-page, not a credential — the device
-// signature is what authenticates the request.
 
 const express = require('express');
 const deviceStore = require('../core/device-store');

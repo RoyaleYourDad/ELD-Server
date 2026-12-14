@@ -1,12 +1,5 @@
 'use strict';
 
-// Device enrollment (public half).
-//
-//   POST /api/enroll/start   { publicKeyJwk, label } -> 201 { requestId, code, expiresAt }
-//   GET  /api/enroll/status?requestId=...            -> { status, deviceId? }
-//
-// `requestId` is the extension-held secret; the short `code` is what the admin
-// matches in the console. Both routes are rate limited.
 
 const express = require('express');
 const deviceStore = require('../core/device-store');
@@ -14,9 +7,6 @@ const metrics = require('../core/metrics');
 const { createRateLimiter } = require('../core/rate-limit');
 const { clientIp, userAgentOf } = require('../spine');
 
-// Auto-enrollment means a freshly imaged room can start many installs at once,
-// often behind one NAT address. The pending-request cap is the real guard; this
-// limiter only stops a flood.
 const startRateLimited = createRateLimiter({
   limit: 60,
   windowMs: 60_000,

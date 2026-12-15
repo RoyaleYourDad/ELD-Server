@@ -5,12 +5,14 @@ const fs = require('fs');
 const path = require('path');
 
 const { DATA_DIR } = require('./paths');
+const auditStore = require('./audit-store');
 const MARKS_FILE = path.join(DATA_DIR, 'location-marks.json');
 const INDEX_FILE = path.join(DATA_DIR, 'drivers-index.json');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_HISTORY = 50;
+const MARK_RETENTION_DAYS = 9;
 const MAX_MARKS_BYTES = 2 * 1024 * 1024;
 const MS_MAX = 9999999999999;
 const MAX_KEY_CHARS = 256;
@@ -297,6 +299,10 @@ function validateMarks(marks) {
 }
 
 
+function itemKeyCount(bucket) {
+  return Object.keys(isPlainObject(bucket) ? bucket : {}).filter((k) => k !== '__meta').length;
+}
+
 function countBucket(marks) {
   let driverCount = 0;
   let markCount = 0;
@@ -543,6 +549,81 @@ function pruneDriversAll({ ttlDays, dryRun = false, by = 'admin', actorDetail = 
   if (changed) save(store);
   return { ok: true, results, removedTotal: results.reduce((n, r) => n + r.removed.length, 0), dryRun: !!dryRun };
 }
+
+function pruneMarksOlderThan(days = MARK_RETENTION_DAYS, { dryRun = false, by = 'system' } = {}) {
+  const d = Math.max(1, Math.min(3650, Math.floor(Number(days) || 0)));
+  const cutoff = Date.now() - d * 24 * 60 * 60 * 1000;
+  const store = load();
+
+  const results = [];
+  let removedItems = 0;
+  let removedDrivers = 0;
+  let changed = false;
+
+  for (const [bucketKey, bucket] of Object.entries(store)) {
+    if (bucketKey === '$meta' || !bucket || !isPlainObject(bucket.marks)) continue;
+    const nextMarks = {};
+    let bucketRemovedItems = 0;
+    let bucketRemovedDrivers = 0;
+
+    for (const [markKey, driverBucket] of Object.entries(bucket.marks)) {
+      if (!isPlainObject(driverBucket)) {
+        nextMarks[markKey] = driverBucket;
+        continue;
+      }
+      const nextItems = {};
+      for (const [itemId, v] of Object.entries(driverBucket)) {
+        if (itemId !== '__meta' && isPlainObject(v) && Number.isFinite(v.ms) && v.ms < cutoff) {
+          bucketRemovedItems += 1;
+          continue;
+        }
+        nextItems[itemId] = v;
+      }
+      const keptCount = Object.keys(nextItems).filter((k) => k !== '__meta').length;
+      if (keptCount) {
+        nextMarks[markKey] = keptCount === itemKeyCount(driverBucket) ? driverBucket : nextItems;
+      } else if (itemKeyCount(driverBucket) > 0) {
+        bucketRemovedDrivers += 1;
+      }
+    }
+
+    if (bucketRemovedItems || bucketRemovedDrivers) {
+      results.push({ email: bucketKey, removedItems: bucketRemovedItems, removedDrivers: bucketRemovedDrivers });
+      removedItems += bucketRemovedItems;
+      removedDrivers += bucketRemovedDrivers;
+      if (!dryRun) {
+        const prevMarks = bucket.marks;
+        bucket.marks = nextMarks;
+        bucket.revision = (bucket.revision || 0) + 1;
+        bucket.updatedAt = new Date().toISOString();
+        recordHistory(bucket, { action: 'prune-old', by, actorDetail: `${bucketRemovedItems} item(s) older than ${d}d`, prevMarks });
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) save(store);
+
+  if (!dryRun && (removedItems || removedDrivers)) {
+    console.log(`[marks] pruned ${removedItems} mark item(s) / ${removedDrivers} driver(s) older than ${d}d across ${results.length} bucket(s)`);
+    try {
+      auditStore.log({
+        at: new Date().toISOString(),
+        actor: by || 'system',
+        ip: null,
+        ua: null,
+        action: 'marks.prune',
+        target: null,
+        summary: `pruned ${removedItems} mark item(s) / ${removedDrivers} driver(s) older than ${d}d across ${results.length} bucket(s)`,
+        revision: null,
+        outcome: 'ok',
+      });
+    } catch {}
+  }
+
+  return { ok: true, days: d, dryRun: !!dryRun, removedItems, removedDrivers, buckets: results.length, results };
+}
+
 
 function statusRows(employees) {
   const store = load();
@@ -851,6 +932,7 @@ function etagFor(email, revision, updatedAt) {
 module.exports = {
   EMAIL_RE,
   MAX_HISTORY,
+  MARK_RETENTION_DAYS,
   MAX_KEY_CHARS,
   MAX_MARKS_BYTES,
   MARKS_FILE,
@@ -864,6 +946,7 @@ module.exports = {
   wipe,
   restore,
   pruneOlderThan,
+  pruneMarksOlderThan,
   pruneDrivers,
   pruneDriversAll,
   validateMarks,

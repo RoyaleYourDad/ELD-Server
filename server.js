@@ -1,6 +1,9 @@
 'use strict';
 
 
+const env = require('./src/core/env');
+const ENV_INFO = env.loadEnv();
+
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
@@ -12,6 +15,7 @@ const metrics = require('./src/core/metrics');
 const { createRateLimiter } = require('./src/core/rate-limit');
 const jobs = require('./src/core/jobs');
 const backup = require('./src/core/backup');
+const marksStore = require('./src/core/marks-store');
 const crawler = require('./src/core/index-crawler');
 const adminStore = require('./src/core/admin-store');
 
@@ -203,6 +207,13 @@ function start() {
     console.log(`  LAN clients ${scheme}://<this-machine-ip>:${PORT}`);
     console.log(`  tls         ${useTls ? `on (${TLS_CERT})` : 'off (set ELD_TLS_CERT + ELD_TLS_KEY)'}`);
     console.log(`  data file   ${store.CONFIG_FILE}`);
+    console.log(
+      `  env file    ${
+        ENV_INFO.loaded
+          ? `${ENV_INFO.file} (${ENV_INFO.count} var${ENV_INFO.count === 1 ? '' : 's'} loaded)`
+          : 'not found (using process env + defaults)'
+      }`
+    );
     console.log(`  revision    ${c.revision}${c.updatedAt ? ` (updated ${c.updatedAt})` : ' (empty)'}`);
     console.log(`  admin key   ${ADMIN_KEY ? 'legacy value set (not enforced)' : 'not set (not required)'}`);
     console.log(`  admin pw    ${adminStore.hasPassword() ? 'SET (write APIs gated)' : 'NOT SET — POST /api/admin/setup to set it'}`);
@@ -215,6 +226,19 @@ function start() {
       intervalMs: 24 * 60 * 60 * 1000,
       run: async () => backup.create(),
     });
+
+    try {
+      marksStore.pruneMarksOlderThan(marksStore.MARK_RETENTION_DAYS);
+    } catch (err) {
+      console.error(`[marks] startup prune failed (${err.message})`);
+    }
+
+    jobs.register({
+      name: 'marks-prune-daily',
+      intervalMs: 24 * 60 * 60 * 1000,
+      run: async () => marksStore.pruneMarksOlderThan(marksStore.MARK_RETENTION_DAYS),
+    });
+
     jobs.start();
   });
 }

@@ -53,8 +53,19 @@ npm start
 
 Then:
 
-1. Open <http://localhost:8787/> on the machine running the server and set the admin
-   password (minimum 12 characters).
+1. Set the admin password **on the machine running the server** — open
+   <http://localhost:8787/> there, or on a headless host run this in a shell on
+   that machine (inside the container for Docker):
+
+   ```bash
+   curl -sS -X POST http://127.0.0.1:8787/api/admin/setup \
+     -H 'Content-Type: application/json' \
+     -d '{"password":"at-least-12-characters"}'
+   ```
+
+   First-run setup is loopback-only and there is no setup token; it cannot be
+   completed from a remote browser. Set the password before exposing the port
+   or putting a proxy in front.
 2. Install the extension. It sends an enrollment request automatically on first
    run and on every browser start; the hub shows the request code.
 3. In the console: **System → Devices**, approve the request — or select several
@@ -87,7 +98,6 @@ environment.
 | `HOST` | `0.0.0.0` | Bind address; `0.0.0.0` is reachable from the LAN |
 | `ELD_DATA_DIR` | `./data` | Where state is written (point this at a volume) |
 | `ELD_TLS_CERT`, `ELD_TLS_KEY` | — | Set both to serve HTTPS directly, no proxy needed |
-| `ELD_SETUP_TOKEN` | — | Required to complete first-run setup from a non-loopback address |
 | `ELD_ALLOWED_HOSTS` | — | Comma-separated extra Host names, needed behind a domain proxy |
 | `ELD_TRUST_PROXY` | off | Express `trust proxy` value; set it when behind a reverse proxy |
 | `ELD_HANDOFF_SECRET` | — | Shared secret the extension must present when handing off a portal token |
@@ -123,8 +133,9 @@ Known limitations, stated rather than hidden:
 - **One process per data directory.** There is no locking between processes.
 - **Plain HTTP by default.** Set `ELD_TLS_CERT`/`ELD_TLS_KEY`, or terminate TLS at a
   proxy and set `ELD_TRUST_PROXY`. Do not expose plain HTTP to the internet.
-- **First-run setup is loopback-only** unless `ELD_SETUP_TOKEN` is set. If you put the
-  server behind a same-host proxy before setting a password, set the token first.
+- **First-run setup is loopback-only.** Complete it on the server machine (or from a
+  local shell / `docker exec`). A same-host reverse proxy makes remote requests appear
+  to come from loopback, so set the password before putting a proxy in front.
 - **Server-side portal tokens are stored unencrypted** (they are needed to crawl the
   API). Protect the data directory and keep the server on your own network.
 - **Legacy mode weakens everything.** `ELD_ALLOW_LEGACY_CLIENTS=1` exists only to

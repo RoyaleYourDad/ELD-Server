@@ -8,6 +8,7 @@
   "scripts": {
     "prestart": "node scripts/free-port.mjs",
     "start": "node server.js",
+    "predev": "node scripts/free-port.mjs",
     "dev": "node --watch server.js",
     "free-port": "node scripts/free-port.mjs",
     "seed": "node scripts/seed-employees.mjs"

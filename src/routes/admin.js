@@ -2,7 +2,6 @@
 
 
 const express = require('express');
-const crypto = require('crypto');
 const bus = require('../core/events');
 const store = require('../core/store');
 const deviceStore = require('../core/device-store');
@@ -19,13 +18,6 @@ const {
   isAdminAuthed,
   requireServerAdminApi,
 } = require('../spine');
-
-function safeEqual(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const ha = crypto.createHash('sha256').update(a).digest();
-  const hb = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
 
 function readLabel(raw) {
   if (typeof raw !== 'string') return null;
@@ -79,18 +71,11 @@ router.get('/api/admin/status', (req, res) => {
 });
 
 router.post('/api/admin/setup', async (req, res) => {
-  const setupToken = process.env.ELD_SETUP_TOKEN;
-  if (setupToken) {
-    if (!req.body || !safeEqual(req.body.setupToken, setupToken)) {
-      return res.status(403).json({
-        ok: false,
-        error: 'Setup requires the configured setup token (ELD_SETUP_TOKEN).',
-      });
-    }
-  } else if (!adminStore.hasPassword() && !isLoopback(peerAddress(req))) {
+  if (!adminStore.hasPassword() && !isLoopback(peerAddress(req))) {
     return res.status(403).json({
       ok: false,
-      error: 'First-time setup must be done from the machine running the server (localhost), or set ELD_SETUP_TOKEN.',
+      error:
+        'First-time setup must be run on the machine that hosts the server. Open http://localhost:8787 there, or call this API from a local shell.',
     });
   }
   const password = req.body && req.body.password;

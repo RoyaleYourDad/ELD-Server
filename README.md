@@ -75,6 +75,12 @@ server if it still holds the port. Set `PORT` to use a different one.
 
 ### Configuration
 
+`server/.env` is loaded automatically at startup, before any other module reads the
+environment. Copy `.env.example` to `.env` and edit it, or set variables in the real
+environment — real environment variables take precedence over `.env`. Restart the
+server after editing it. To load a different file, set `ELD_ENV_FILE` in the real
+environment.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `8787` | Listen port |
@@ -90,6 +96,8 @@ server if it still holds the port. Set `PORT` to use a different one.
 | `ELD_ALLOW_LEGACY_CLIENTS` | off | Temporarily accept unsigned legacy clients during migration |
 | `ELD_ENROLL_TTL_MINUTES` | `1440` | How long a pending request stays approvable (1 minute–7 days) |
 | `ELD_ENROLL_MAX_PENDING` | `256` | Pending requests kept before the oldest is evicted (8–2048) |
+| `ELD_CAPTURE_LOG_ROWS` | off | `1` writes raw crawler rows into `data/` for debugging (contains personal data) |
+| `ELD_ENV_FILE` | `./.env` | Env file to load instead of the default; must be set in the real environment |
 
 `ELD_HANDOFF_TRUST=1` skips probing a handed-off token before storing it — only use it
 with a token you control.
@@ -182,6 +190,9 @@ step and no framework. Open `/ui/kit.html` for a live component reference.
 | `npm run dev` | Start with `node --watch` |
 | `npm run free-port` | Only stop a previous instance |
 | `npm run seed` | Seed a starter employee directory (dry run by default) |
+
+Scripts load `.env` as well, so `npm run free-port` and `npm run seed` see the same
+`PORT` and credentials as the server.
 
 `npm run seed` reads `random.txt` in the project root and needs `--replace` (or
 `ELD_SEED_CONFIRM=1`) to write. `--replace` replaces the whole employee directory.

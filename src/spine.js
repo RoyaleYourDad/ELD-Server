@@ -48,7 +48,6 @@ function touch(patch, actor = null) {
 function countsOf(c) {
   return {
     employees: c.employees.length,
-    managers: c.managers.length,
     templates: c.templates.templates.length,
     buttons: c.templates.dropdownButtons.length,
   };
@@ -60,13 +59,11 @@ function diffCounts(before, after) {
   return {
     added: {
       employees: Math.max(0, b.employees - a.employees),
-      managers: Math.max(0, b.managers - a.managers),
       templates: Math.max(0, b.templates - a.templates),
       buttons: Math.max(0, b.buttons - a.buttons),
     },
     removed: {
       employees: Math.max(0, a.employees - b.employees),
-      managers: Math.max(0, a.managers - b.managers),
       templates: Math.max(0, a.templates - b.templates),
       buttons: Math.max(0, a.buttons - b.buttons),
     },

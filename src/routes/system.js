@@ -13,7 +13,6 @@ const SSE_HEARTBEAT_MS = 15_000;
 function countsOf(c) {
   return {
     employees: c.employees.length,
-    managers: c.managers.length,
     templates: c.templates.templates.length,
     buttons: c.templates.dropdownButtons.length,
   };

@@ -168,8 +168,8 @@ function validate(backup) {
   }
   if (!backup.config || typeof backup.config !== 'object' || Array.isArray(backup.config)) {
     errors.push('config must be an object.');
-  } else if (!Array.isArray(backup.config.employees) || !Array.isArray(backup.config.managers)) {
-    errors.push('config.employees and config.managers must be arrays.');
+  } else if (!Array.isArray(backup.config.employees)) {
+    errors.push('config.employees must be an array.');
   }
   if (backup.marks != null) {
     if (typeof backup.marks !== 'object' || Array.isArray(backup.marks)) {
@@ -194,7 +194,6 @@ function validate(backup) {
   const summary = {
     at: typeof backup.at === 'string' ? backup.at : null,
     employees: backup.config && Array.isArray(backup.config.employees) ? backup.config.employees.length : null,
-    managers: backup.config && Array.isArray(backup.config.managers) ? backup.config.managers.length : null,
     marksBuckets: backup.marks && typeof backup.marks === 'object' ? Object.keys(backup.marks).length : 0,
     auditCount: Number.isFinite(backup.auditCount) ? backup.auditCount : null,
     tokensExcluded: backup.tokensExcluded === true,

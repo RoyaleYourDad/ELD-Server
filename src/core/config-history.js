@@ -37,10 +37,9 @@ function checksumOf(config) {
 function countsOf(config) {
   const c = config && typeof config === 'object' ? config : {};
   const employees = Array.isArray(c.employees) ? c.employees.length : 0;
-  const managers = Array.isArray(c.managers) ? c.managers.length : 0;
   const templates = c.templates && Array.isArray(c.templates.templates) ? c.templates.templates.length : 0;
   const buttons = c.templates && Array.isArray(c.templates.dropdownButtons) ? c.templates.dropdownButtons.length : 0;
-  return { employees, managers, templates, buttons };
+  return { employees, templates, buttons };
 }
 
 function rotateIfNeeded() {

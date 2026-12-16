@@ -4,7 +4,7 @@
 const express = require('express');
 const store = require('../core/store');
 const history = require('../core/config-history');
-const { validateEmployee, validateManager, validateTemplatesBundle } = require('../core/validate');
+const { validateEmployee, validateTemplatesBundle } = require('../core/validate');
 const { requireDevice, requireAdminOrDevice, jsonBody } = require('../middleware/device-auth');
 const { writeHelpers, auditActor, audit, requireServerAdminApi, touch, countsOf, diffCounts } = require('../spine');
 
@@ -17,7 +17,6 @@ function validateConfig(input) {
   const errors = [];
 
   if (!Array.isArray(input.employees)) errors.push('employees must be an array.');
-  if (!Array.isArray(input.managers)) errors.push('managers must be an array.');
   if (!input.templates || typeof input.templates !== 'object' || Array.isArray(input.templates)) {
     errors.push('templates must be an object.');
   }
@@ -57,22 +56,6 @@ function validateConfig(input) {
     employees.push(r.value);
   });
 
-  const managers = [];
-  const seenManagers = new Set();
-  input.managers.forEach((raw, i) => {
-    const r = validateManager(raw);
-    if (!r.ok) {
-      errors.push(`managers[${i}]: ${r.error}`);
-      return;
-    }
-    if (seenManagers.has(r.value.email)) {
-      errors.push(`managers[${i}]: duplicate email ${r.value.email}`);
-      return;
-    }
-    seenManagers.add(r.value.email);
-    managers.push(r.value);
-  });
-
   const t = validateTemplatesBundle(input.templates);
   if (!t.ok) errors.push(`templates: ${t.error}`);
 
@@ -83,7 +66,6 @@ function validateConfig(input) {
     ok: true,
     value: {
       employees,
-      managers,
       templates: { ...current.templates, ...t.value },
     },
   };
@@ -115,7 +97,6 @@ router.get('/api/config', requireDevice, (req, res) => {
     revision: c.revision,
     updatedAt: c.updatedAt,
     employees: c.employees,
-    managers: c.managers,
     templates: c.templates,
   });
 });
@@ -128,7 +109,6 @@ router.get('/api/export', requireServerAdminApi, (req, res) => {
     exportedAt: new Date().toISOString(),
     revision: c.revision,
     employees: c.employees,
-    managers: c.managers,
     templates: c.templates,
   });
 });
@@ -153,15 +133,6 @@ router.post('/api/import', requireAdminOrDevice, ...jsonBody('5mb'), (req, res) 
       const r = validateEmployee(raw);
       if (!r.ok) return res.status(400).json({ ok: false, error: `employees: ${r.error}` });
       next.employees.push(r.value);
-    }
-  }
-
-  if (Array.isArray(body.managers)) {
-    next.managers = [];
-    for (const raw of body.managers) {
-      const r = validateManager(raw);
-      if (!r.ok) return res.status(400).json({ ok: false, error: `managers: ${r.error}` });
-      next.managers.push(r.value);
     }
   }
 

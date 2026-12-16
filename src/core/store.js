@@ -13,7 +13,6 @@ function emptyConfig() {
     updatedAt: null,
     revision: 0,
     employees: [],
-    managers: [],
     templates: {
       dropdownButtons: [],
       templates: [],
@@ -74,10 +73,6 @@ function normalize(input) {
         }))
     : [];
 
-  const managers = Array.isArray(input.managers)
-    ? input.managers.filter((m) => m && typeof m === 'object')
-    : [];
-
   const t = input.templates && typeof input.templates === 'object' ? input.templates : {};
   const templates = {
     dropdownButtons: Array.isArray(t.dropdownButtons) ? t.dropdownButtons : [],
@@ -92,7 +87,6 @@ function normalize(input) {
     updatedAt: input.updatedAt || null,
     revision: Number.isFinite(input.revision) ? input.revision : 0,
     employees,
-    managers,
     templates,
   };
 }

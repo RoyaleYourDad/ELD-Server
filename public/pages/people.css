@@ -239,13 +239,6 @@
 [data-page="people"] .people-table--directory col:nth-child(6) { width: 20% !important; }
 [data-page="people"] .people-table--directory col:nth-child(7) { width: 8% !important; }
 [data-page="people"] .people-table--directory col:nth-child(8) { width: 11% !important; }
-[data-page="people"] .people-table--managers {
-  min-width: 880px;
-}
-[data-page="people"] .people-table--managers col:nth-child(1) { width: 28% !important; }
-[data-page="people"] .people-table--managers col:nth-child(2) { width: 24% !important; }
-[data-page="people"] .people-table--managers col:nth-child(3) { width: 33% !important; }
-[data-page="people"] .people-table--managers col:nth-child(4) { width: 14% !important; }
 [data-page="people"] .people-table--marks {
   min-width: 960px;
 }

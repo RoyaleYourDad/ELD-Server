@@ -37,7 +37,6 @@ const initial = () => ({
   auth: { hasPassword: null, lockout: null, verified: false, status: null, loading: false },
   config: {
     employees: [],
-    managers: [],
     templates: emptyTemplates(),
     buttons: [],
     revision: null,
@@ -135,7 +134,6 @@ const RESOURCES = {
       return {
         config: {
           employees: Array.isArray(d.employees) ? d.employees : [],
-          managers: Array.isArray(d.managers) ? d.managers : [],
           templates: tpl,
           buttons: Array.isArray(tpl.dropdownButtons) ? tpl.dropdownButtons : [],
           revision: d.revision ?? s.config.revision,
@@ -148,12 +146,6 @@ const RESOURCES = {
     fetchFn: () => api.employees.list(),
     apply: (s, d) => ({
       config: { ...s.config, employees: Array.isArray(d.employees) ? d.employees : [] },
-    }),
-  },
-  managers: {
-    fetchFn: () => api.managers.list(),
-    apply: (s, d) => ({
-      config: { ...s.config, managers: Array.isArray(d.managers) ? d.managers : [] },
     }),
   },
   templates: {
@@ -794,7 +786,6 @@ const actions = {
   config: {
     load: () => load('config'),
     loadEmployees: () => load('employees'),
-    loadManagers: () => load('managers'),
     loadTemplates: () => load('templates'),
     loadButtons: () => load('buttons'),
     loadHistory: (limit) => load('configHistory', { limit }),
@@ -815,13 +806,6 @@ const actions = {
     bulkLink: (rows) => api.employees.bulkLink(rows),
     merge: (patches, dryRun) => api.employees.merge(patches, dryRun),
     dryRun: (body) => api.employees.dryRun(body),
-  },
-
-  managers: {
-    create: (input) => api.managers.create(input),
-    update: (email, input) => api.managers.update(email, input),
-    remove: (email) => api.managers.remove(email),
-    replace: (list) => api.managers.replace(list),
   },
 
   templates: {

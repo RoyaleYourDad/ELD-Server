@@ -85,7 +85,6 @@ app.use(require('./src/routes/device-session'));
 app.use(require('./src/routes/device-history'));
 app.use(require('./src/routes/admin'));
 app.use(require('./src/routes/employees'));
-app.use(require('./src/routes/managers'));
 app.use(require('./src/routes/content'));
 app.use(require('./src/routes/config'));
 app.use(require('./src/routes/marks'));

@@ -106,7 +106,7 @@ other stores), which holds only public keys.
 `requireDevice` — device signature required, admin session also accepted:
 
 - `GET /api/lr/marks`, `PUT /api/lr/marks` (identity: signed-in portal account)
-- `GET /api/config`, `/api/employees`, `/api/managers`, `/api/templates`,
+- `GET /api/config`, `/api/employees`, `/api/templates`,
   `/api/buttons`
 - `GET /api/drivers-index`, `GET /api/rtelogs-index/progress`
 

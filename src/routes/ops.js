@@ -142,7 +142,6 @@ const applyRestore = async (plan, req) => {
   const candidate = {
     ...rawConfig,
     employees: Array.isArray(rawConfig.employees) ? rawConfig.employees : [],
-    managers: Array.isArray(rawConfig.managers) ? rawConfig.managers : [],
     templates:
       rawConfig.templates && typeof rawConfig.templates === 'object' && !Array.isArray(rawConfig.templates)
         ? rawConfig.templates

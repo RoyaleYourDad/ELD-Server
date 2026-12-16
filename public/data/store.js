@@ -31,7 +31,6 @@ const emptyTemplates = () => ({
   mainCopyTemplateId: null,
   engine: {},
   timezone: {},
-  warning: { enabled: false, text: '' },
 });
 
 const initial = () => ({
@@ -47,7 +46,6 @@ const initial = () => ({
   marks: { rows: [], totals: null, lastPrune: null },
   registry: { tokens: [], preferredEmail: null },
   crawler: { status: null, progress: null, history: [], index: null, indexMeta: null },
-  alerts: { rows: [], total: 0, offset: 0, count: 0, stats: null },
   audit: { entries: [], total: 0, offset: 0, count: 0 },
   sessions: { items: [], max: 0 },
   devices: { items: [] },
@@ -230,22 +228,6 @@ const RESOURCES = {
         indexMeta: d.meta || null,
       },
     }),
-  },
-  alerts: {
-    fetchFn: (params = {}) => api.guard.listAlerts(params.limit, params.offset),
-    apply: (s, d) => ({
-      alerts: {
-        ...s.alerts,
-        rows: Array.isArray(d.alerts) ? d.alerts : [],
-        total: Number.isFinite(d.total) ? d.total : 0,
-        offset: Number.isFinite(d.offset) ? d.offset : 0,
-        count: Number.isFinite(d.count) ? d.count : 0,
-      },
-    }),
-  },
-  alertStats: {
-    fetchFn: () => api.guard.stats(),
-    apply: (s, d) => ({ alerts: { ...s.alerts, stats: d } }),
   },
   audit: {
     fetchFn: (params = {}) => api.audit.list(params),
@@ -722,10 +704,6 @@ function applyEvent({ type, data }) {
     case 'marks.pushed':
       scheduleRefresh('marks');
       break;
-    case 'guard.alert':
-      scheduleRefresh('alerts');
-      scheduleRefresh('alertStats');
-      break;
     case 'crawl.progress':
       commit({ crawler: { ...state.crawler, progress: data } });
       break;
@@ -886,13 +864,6 @@ const actions = {
     loadProgress: () => load('crawlerProgress'),
     loadIndex: () => load('driversIndex'),
     rebuild: () => api.crawler.rebuild(),
-  },
-
-  alerts: {
-    load: (limit, offset) => load('alerts', { limit, offset }),
-    loadStats: () => load('alertStats'),
-    ack: (id) => api.guard.ackAlert(id),
-    create: (body) => api.guard.createAlert(body),
   },
 
   audit: {

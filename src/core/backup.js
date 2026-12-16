@@ -15,10 +15,6 @@ const MAX_BACKUPS = 10;
 const APP = 'eld-tools-config-server';
 
 const INDEX_FILE = path.join(DATA_DIR, 'drivers-index.json');
-const ALERTS_FILES = [
-  path.join(DATA_DIR, 'trucks-guard-alerts.jsonl'),
-  path.join(DATA_DIR, 'trucks-guard-alerts.jsonl.1'),
-];
 
 function ensureDir() {
   if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -30,24 +26,6 @@ function readJson(file) {
   } catch {
     return null;
   }
-}
-
-function countJsonLines(file) {
-  let raw;
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch {
-    return 0;
-  }
-  let n = 0;
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const parsed = JSON.parse(line);
-      if (parsed && typeof parsed === 'object') n += 1;
-    } catch {}
-  }
-  return n;
 }
 
 function perEmailMarks() {
@@ -84,7 +62,6 @@ function create() {
     const at = new Date().toISOString();
     const config = store.get();
     const idx = readJson(INDEX_FILE);
-    const guardAlertCount = ALERTS_FILES.reduce((n, f) => n + countJsonLines(f), 0);
     let auditCount = 0;
     try {
       const stats = audit.stats();
@@ -98,7 +75,6 @@ function create() {
       config,
       marks: perEmailMarks(),
       indexMeta: (idx && idx.meta) || null,
-      guardAlertCount,
       auditCount,
       tokensExcluded: true,
       checksum: null,
@@ -220,7 +196,6 @@ function validate(backup) {
     employees: backup.config && Array.isArray(backup.config.employees) ? backup.config.employees.length : null,
     managers: backup.config && Array.isArray(backup.config.managers) ? backup.config.managers.length : null,
     marksBuckets: backup.marks && typeof backup.marks === 'object' ? Object.keys(backup.marks).length : 0,
-    guardAlertCount: Number.isFinite(backup.guardAlertCount) ? backup.guardAlertCount : null,
     auditCount: Number.isFinite(backup.auditCount) ? backup.auditCount : null,
     tokensExcluded: backup.tokensExcluded === true,
   };

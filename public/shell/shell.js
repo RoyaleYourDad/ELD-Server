@@ -12,7 +12,7 @@ const auth = {
   listSessions: () => api.auth.listSessions(),
 };
 
-const STRIP_SOURCES = ['health', 'crawlerStatus', 'alertStats', 'backups'];
+const STRIP_SOURCES = ['health', 'crawlerStatus', 'backups'];
 
 
 const NAV = [
@@ -307,16 +307,12 @@ function buildStatusStrip() {
   index.href = '#/index';
   index.dataset.strip = 'index';
 
-  const alerts = h('a', 'strip-link strip-alerts');
-  alerts.href = '#/log/guard';
-  alerts.dataset.strip = 'alerts';
-
   const backup = h('a', 'strip-link strip-backup');
   backup.href = '#/system/backups';
   backup.dataset.strip = 'backup';
 
   const left = h('div', 'strip-items');
-  left.append(revision, sep(), index, sep(), alerts, sep(), backup);
+  left.append(revision, sep(), index, sep(), backup);
 
   const conn = h('div', 'strip-conn');
   conn.dataset.conn = 'unknown';
@@ -345,7 +341,6 @@ function renderStatusStrip() {
     readAny('crawler.status.indexed', 'crawler.indexMeta'),
     readAny('crawler.status.progress.done', 'crawler.progress.done'),
     readAny('crawler.status.progress.total', 'crawler.progress.total'),
-    readAny('alerts.stats.unacked'),
     (() => {
       const backups = readAny('backups.items', 'backups.backups');
       return Array.isArray(backups) ? (backups[0] || {}).modifiedAt || null : backups;
@@ -391,18 +386,6 @@ function renderStatusStrip() {
   const idot = h('span', `strip-dot is-${tone}`);
   idot.setAttribute('aria-hidden', 'true');
   indexEl.replaceChildren(idot, document.createTextNode(label));
-
-  const alertsEl = strip.querySelector('[data-strip="alerts"]');
-  const unacked = readAny('alerts.stats.unacked', 'guard.unacked');
-  if (isEmDash(unacked)) {
-    alertsEl.textContent = '—';
-    alertsEl.classList.remove('is-danger');
-  } else {
-    const n = Number(unacked);
-    const text = n > 0 ? `${n} unacked` : 'No unacked alerts';
-    alertsEl.textContent = text;
-    alertsEl.classList.toggle('is-danger', n > 0);
-  }
 
   const backupEl = strip.querySelector('[data-strip="backup"]');
   const backups = readAny('backups.items', 'backups.backups');

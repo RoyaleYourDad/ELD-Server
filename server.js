@@ -7,7 +7,6 @@ const ENV_INFO = env.loadEnv();
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
-const net = require('net');
 
 const bus = require('./src/core/events');
 const store = require('./src/core/store');
@@ -35,38 +34,9 @@ if (TRUST_PROXY) {
 app.use(metrics.middleware());
 app.use(bus.middleware());
 
-const ALLOWED_HOSTS = (process.env.ELD_ALLOWED_HOSTS || '')
-  .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
-
-function hostnameOf(hostHeader) {
-  const host = String(hostHeader || '').trim().toLowerCase();
-  if (host.startsWith('[')) {
-    const end = host.indexOf(']');
-    return end === -1 ? host : host.slice(0, end + 1);
-  }
-  const colon = host.indexOf(':');
-  return colon === -1 ? host : host.slice(0, colon);
-}
-
-function hostAllowed(hostHeader) {
-  const host = hostnameOf(hostHeader);
-  if (!host) return false;
-  if (host === 'localhost') return true;
-  if (host === 'admin.eld-tools.com') return true;
-  if (ALLOWED_HOSTS.includes(host)) return true;
-  const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(bare)) return true;
-  if (net.isIPv6(bare)) return true;
-  return false;
-}
-
-if (process.env.ELD_DISABLE_HOST_CHECK !== '1' && process.env.ELD_ALLOW_HOST_CHECK !== '1') {
-  app.use((req, res, next) => {
-    if (hostAllowed(req.headers.host)) return next();
-    res.status(403).json({ ok: false, error: 'Host not allowed.' });
-  });
-}
-
+// Any Host header is accepted. The server may be reached through any custom
+// DNS name, proxy or port; access control lives on the admin password and
+// device enrollment, not on the URL it was reached through.
 const PUBLIC_JSON_PATHS = new Set([
   '/api/admin/setup',
   '/api/admin/login',
@@ -119,7 +89,6 @@ app.use(require('./src/routes/managers'));
 app.use(require('./src/routes/content'));
 app.use(require('./src/routes/config'));
 app.use(require('./src/routes/marks'));
-app.use(require('./src/routes/alerts'));
 app.use(require('./src/routes/registry'));
 app.use(require('./src/routes/index'));
 app.use(require('./src/routes/ops'));
@@ -169,7 +138,7 @@ app.use((err, req, res, next) => {
 function start() {
   if (process.env.ELD_ALLOW_LEGACY_CLIENTS === '1') {
     console.warn(
-      '[server] WARNING: ELD_ALLOW_LEGACY_CLIENTS=1 — unsigned marks and alerts are accepted for migration. Turn this off once every device is enrolled.'
+      '[server] WARNING: ELD_ALLOW_LEGACY_CLIENTS=1 — unsigned marks requests are accepted for migration. Turn this off once every device is enrolled.'
     );
   }
   if (process.env.ELD_REQUIRE_DEVICE === '0' && process.env.NODE_ENV !== 'production') {

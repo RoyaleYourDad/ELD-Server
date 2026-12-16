@@ -9,8 +9,6 @@ const marks = require('./marks-store');
 
 const { DATA_DIR } = require('./paths');
 const INDEX_FILE = path.join(DATA_DIR, 'drivers-index.json');
-const ALERTS_FILE = path.join(DATA_DIR, 'trucks-guard-alerts.jsonl');
-const ALERTS_ROTATED = `${ALERTS_FILE}.1`;
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -128,47 +126,10 @@ function searchMarks(q, limit) {
   return rows.slice(0, limit).map(({ _rank, ...r }) => r);
 }
 
-function readAlertLines(file) {
-  let raw;
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch {
-    return [];
-  }
-  const out = [];
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const parsed = JSON.parse(line);
-      if (parsed && typeof parsed === 'object') out.push(parsed);
-    } catch {}
-  }
-  return out;
-}
-
-function searchAlerts(q, limit) {
-  const entries = readAlertLines(ALERTS_ROTATED).concat(readAlertLines(ALERTS_FILE));
-  const rows = [];
-  for (const a of entries) {
-    if (!a || typeof a !== 'object') continue;
-    if (![a.email, a.company].some((f) => hitIndex(f, q))) continue;
-    rows.push({
-      at: a.at || null,
-      email: a.email || null,
-      company: a.company || null,
-      reason: a.reason || null,
-      host: a.host || null,
-      _rank: Math.min(rank(a.email, q), rank(a.company, q)),
-    });
-  }
-  rows.sort((a, b) => a._rank - b._rank || (Date.parse(b.at || '') || 0) - (Date.parse(a.at || '') || 0));
-  return rows.slice(0, limit).map(({ _rank, ...r }) => r);
-}
-
 function search(q, { limit } = {}) {
   const query = typeof q === 'string' ? q.trim().toLowerCase() : '';
   const n = clampLimit(limit);
-  if (!query) return { employees: [], drivers: [], marks: [], alerts: [] };
+  if (!query) return { employees: [], drivers: [], marks: [] };
 
   const safe = (fn, fallback) => {
     try {
@@ -182,7 +143,6 @@ function search(q, { limit } = {}) {
     employees: safe(searchEmployees, []),
     drivers: safe(searchDrivers, []),
     marks: safe(searchMarks, []),
-    alerts: safe(searchAlerts, []),
   };
 }
 
@@ -194,7 +154,6 @@ module.exports = {
   DEFAULT_LIMIT,
   MAX_LIMIT,
   INDEX_FILE,
-  ALERTS_FILE,
   search,
   resetCache,
 };

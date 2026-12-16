@@ -16,36 +16,13 @@ const backup = require('../core/backup');
 const search = require('../core/search');
 const crawler = require('../core/index-crawler');
 const writeHelpers = require('../core/write-helpers');
-const alertsStore = require('../core/alerts-store');
 const { DATA_DIR } = require('../core/paths');
 const { requireAdminOrDevice, jsonBody } = require('../middleware/device-auth');
 const { validateConfig } = require('./config');
 
 const audit_ = writeHelpers.audit;
 const router = express.Router();
-const ALERTS_FILE = alertsStore.ALERTS_FILE;
-const ALERTS_ROTATED = alertsStore.ALERTS_ROTATED_FILE;
-const ALERTS_MAX_BYTES = alertsStore.ALERTS_MAX_BYTES;
-const ROTATION_NEAR_RATIO = 0.8;
 const TOKEN_PROBE_TIMEOUT_MS = 10000;
-
-function readLines(file) {
-  let raw;
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch {
-    return [];
-  }
-  const out = [];
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const parsed = JSON.parse(line);
-      if (parsed && typeof parsed === 'object') out.push(parsed);
-    } catch {}
-  }
-  return out;
-}
 
 function fileStats(file) {
   try {
@@ -478,9 +455,6 @@ router.get('/api/people/:email/overview', requireAdminOrDevice, (req, res) => {
     };
   }
 
-  const alerts = readLines(ALERTS_ROTATED).concat(readLines(ALERTS_FILE))
-    .filter((a) => a && typeof a.email === 'string' && a.email.toLowerCase() === email);
-
   const auditEntries = audit.read({ limit: 500, target: email });
 
   res.json({
@@ -489,10 +463,6 @@ router.get('/api/people/:email/overview', requireAdminOrDevice, (req, res) => {
     employee,
     token,
     marks: marksSummary,
-    alerts: {
-      count: alerts.length,
-      lastAt: alerts.length ? alerts.map((a) => a.at).filter(Boolean).sort().pop() || null : null,
-    },
     audit: {
       count: auditEntries.length,
       lastAt: auditEntries.length ? auditEntries[0].at || null : null,
@@ -520,18 +490,12 @@ router.get('/api/storage', requireAdminOrDevice, (req, res) => {
   };
   walk(DATA_DIR, 1);
 
-  for (const known of ['config.json', 'location-marks.json', 'token-registry.json', 'drivers-index.json', 'index-status.json', 'audit.jsonl', 'trucks-guard-alerts.jsonl', 'config-history.jsonl']) {
+  for (const known of ['config.json', 'location-marks.json', 'token-registry.json', 'drivers-index.json', 'index-status.json', 'audit.jsonl', 'config-history.jsonl']) {
     if (!rows.some((r) => r.file === known)) rows.push(fileStats(path.join(DATA_DIR, known)));
   }
   rows.sort((a, b) => b.bytes - a.bytes);
 
-  let alertBytes = 0;
-  try {
-    alertBytes = fs.statSync(ALERTS_FILE).size;
-  } catch {}
-  const alertRotationNear = alertBytes > ALERTS_MAX_BYTES * ROTATION_NEAR_RATIO;
-
-  res.json({ ok: true, files: rows, totalBytes, alertRotationNear, thresholds: { alertMaxBytes: ALERTS_MAX_BYTES, alertBytes } });
+  res.json({ ok: true, files: rows, totalBytes });
 });
 
 router.post('/api/registry/test/:email', requireAdminOrDevice, ...jsonBody('64kb'), async (req, res) => {

@@ -481,21 +481,6 @@ const configOps = {
   reset: (opts) => request('/reset', { ...opts, method: 'POST' }),
 };
 
-/* ------------------------------------------------------------- trucks guard */
-
-const guard = {
-  createAlert: (body, opts) =>
-    request('/trucks-guard/alerts', { ...opts, method: 'POST', body }),
-  listAlerts: (limit, offset, opts) =>
-    request('/trucks-guard/alerts', { ...opts, query: { limit, offset } }),
-  ackAlert: (id, opts) =>
-    request(`/trucks-guard/alerts/${encodeURIComponent(id)}/ack`, {
-      ...opts,
-      method: 'POST',
-    }),
-  stats: (opts) => request('/trucks-guard/stats', opts),
-};
-
 /* --------------------------------------------------------- audit / history */
 
 const audit = {
@@ -550,7 +535,6 @@ const EVENT_NAMES = [
   'registry.handoff',
   'registry.stale',
   'marks.pushed',
-  'guard.alert',
   'crawl.progress',
   'crawl.done',
 ];
@@ -648,7 +632,6 @@ export const api = {
   templates,
   buttons,
   configOps,
-  guard,
   audit,
   configHistory,
   ops,

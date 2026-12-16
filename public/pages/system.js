@@ -19,7 +19,6 @@ const SEGMENTS = [
   { id: 'backups', label: 'Backups' },
   { id: 'sessions', label: 'Sessions' },
   { id: 'devices', label: 'Devices' },
-  { id: 'warning', label: 'Vehicles warning' },
   { id: 'server', label: 'Server' },
 ];
 
@@ -308,7 +307,7 @@ export default {
         ],
         emptyState: {
           title: 'No backups yet.',
-          hint: 'Create a backup to protect config, marks and guard history.',
+          hint: 'Create a backup to protect config, marks and device history.',
           action: { label: 'Create backup', onClick: () => createBackup() },
         },
       });
@@ -531,7 +530,6 @@ export default {
           ['Employees', summary.employees],
           ['Managers', summary.managers],
           ['Marks buckets', summary.marksBuckets],
-          ['Guard alerts', summary.guardAlertCount],
           ['Audit entries', summary.auditCount],
           ['Tokens excluded', summary.tokensExcluded ? 'yes' : 'no'],
         ];
@@ -953,134 +951,6 @@ export default {
       };
     }
 
-    if (active === 'warning') {
-      const enabledBox = el('input', {
-        type: 'checkbox',
-        class: 'ui-check',
-        id: 'vehicles-warning-enabled',
-      });
-      const textArea = input({
-        type: 'textarea',
-        id: 'vehicles-warning-text',
-        maxLength: 4000,
-        placeholder: 'Warning: Search results are restricted to the current container inventory.',
-      });
-      textArea.rows = 6;
-
-      const saveBtn = el('button', {
-        type: 'button',
-        class: 'ui-btn ui-btn--primary',
-        text: 'Save warning',
-      });
-      const status = el('div', {
-        style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)' },
-      });
-
-      let dirty = false;
-      const markDirty = () => {
-        dirty = true;
-        status.textContent = 'Unsaved changes';
-      };
-      enabledBox.addEventListener('change', markDirty);
-      textArea.addEventListener('input', markDirty);
-
-      const enabledHintId = 'vehicles-warning-enabled-hint';
-      enabledBox.setAttribute('aria-describedby', enabledHintId);
-      const enabledRow = el('label', {
-        class: 'ui-row',
-        style: { cursor: 'pointer' },
-        attrs: { for: 'vehicles-warning-enabled' },
-      }, enabledBox, el('span', { class: 'ui-field-label', text: 'Enabled' }));
-
-      const form = panel(
-        el('div', { class: 'ui-field' },
-          enabledRow,
-          el('div', {
-            class: 'ui-field-hint',
-            id: enabledHintId,
-            text: 'Uncheck to hide the warning without deleting the text.',
-          }),
-        ),
-        field({
-          label: 'Warning text',
-          input: textArea,
-          hint: 'Shown on every /vehicles page for every user (managers included). Line breaks are preserved.',
-        }),
-        el('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 'var(--sp-3)' },
-        }, saveBtn, status),
-      );
-
-      page.append(sectionHeading('Vehicles warning'), form);
-
-      const warningFromStore = () => {
-        const bundle = store.state.config.templates || {};
-        const w = bundle.warning;
-        return {
-          enabled: !!(w && w.enabled !== false),
-          text: w && typeof w.text === 'string' ? w.text : '',
-        };
-      };
-
-      function sync() {
-        if (dirty) return;
-        if (!store.state.ui.loaded.templates) return;
-        const w = warningFromStore();
-        enabledBox.checked = w.enabled;
-        textArea.value = w.text;
-      }
-
-      const loadTemplates = () => store.load('templates').catch(() => {});
-
-      saveBtn.addEventListener('click', async () => {
-        if (saveBtn.disabled) return;
-        saveBtn.disabled = true;
-        const label = saveBtn.textContent;
-        saveBtn.textContent = 'Saving\u2026';
-        status.textContent = '';
-        try {
-          await store.actions.templates.updateBundle({
-            warning: {
-              enabled: enabledBox.checked,
-              text: textArea.value,
-            },
-          });
-          dirty = false;
-          await loadTemplates();
-          status.textContent = 'Saved. Open the Trucks page in Rtelogs to see it.';
-          toast('Vehicles warning saved.', { kind: 'success' });
-        } catch (err) {
-          status.textContent = '';
-          toast(err && err.message ? err.message : 'Could not save the warning.', { kind: 'danger' });
-        } finally {
-          if (running) {
-            saveBtn.disabled = false;
-            saveBtn.textContent = label;
-          }
-        }
-      });
-
-      const unsubscribe = store.subscribe(sync);
-      cleanups.push(unsubscribe);
-
-      sync();
-      loadTemplates();
-
-      return {
-        el: page,
-        unmount() {
-          running = false;
-          timers.forEach((id) => { clearInterval(id); clearTimeout(id); });
-          cleanups.forEach((fn) => { try { fn(); } catch {   } });
-        },
-        onEvent(event) {
-          if (event && event.type === 'config.changed') {
-            loadTemplates();
-          }
-        },
-      };
-    }
-
     if (active === 'devices') {
       const intro = el('div', { class: 'sys-device-note' },
         el('div', { text: 'Device approval and access', class: 'sys-device-note-title' }),
@@ -1466,10 +1336,6 @@ export default {
           }
           case 'handoff':
             return `${who} handed off the Rtelogs sign-in for the driver index (${at})`;
-          case 'alert': {
-            const reason = entry.detail && entry.detail.reason ? `: ${entry.detail.reason}` : '';
-            return `Trucks Guard alert by ${who}${reason} (${at})`;
-          }
           default:
             return `${who} — ${entry.kind} (${at})`;
         }
@@ -1885,13 +1751,6 @@ export default {
       storageLine.append(
         el('span', { text: `${fmtBytes(view.totalBytes)} across ${Array.isArray(view.files) ? view.files.length : 0} files` }),
       );
-      if (view.alertRotationNear) {
-        storageLine.appendChild(badge('alerts near rotation', { tone: 'warning' }));
-        storageLine.appendChild(el('span', {
-          text: `${fmtBytes(view.thresholds && view.thresholds.alertBytes)} of ${fmtBytes(view.thresholds && view.thresholds.alertMaxBytes)}`,
-          style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)' },
-        }));
-      }
     }
 
     function syncMetrics() {
@@ -1919,7 +1778,7 @@ export default {
       );
       const limits = metric.rateLimits || {};
       metricsCaption.textContent = 'Percentiles are bucket upper bounds. '
-        + `Rate limits: handoff ${limits.handoff ?? 0} \u00b7 marks ${limits.marks ?? 0} \u00b7 trucks guard alerts ${limits.trucksGuardAlerts ?? 0}`;
+        + `Rate limits: handoff ${limits.handoff ?? 0} \u00b7 marks ${limits.marks ?? 0}`;
     }
 
     const loadHealth = () => store.actions.system.loadHealth().catch(() => {});

@@ -15,7 +15,6 @@ const KIND_TEXT = {
   identity: 'signed in / heartbeat',
   marks: 'saved Location Review marks',
   handoff: 'handed off the Rtelogs sign-in for the driver index',
-  alert: 'Trucks Guard alert',
 };
 
 
@@ -82,11 +81,6 @@ function entryText(entry) {
     }
     case 'handoff':
       return `${at} — ${who} handed off the Rtelogs sign-in for the driver index`;
-    case 'alert': {
-      const reason = entry.detail && entry.detail.reason ? ` — ${entry.detail.reason}` : '';
-      const company = entry.detail && entry.detail.company ? ` (${entry.detail.company})` : '';
-      return `${at} — Trucks Guard alert by ${who}${reason}${company}`;
-    }
     default:
       return `${at} — ${who}: ${entry.kind}`;
   }
@@ -96,7 +90,6 @@ function sessionCountsLine(counts) {
   const parts = [];
   if (counts.marks) parts.push(`${counts.marks} mark save${counts.marks === 1 ? '' : 's'}`);
   if (counts.handoff) parts.push(`${counts.handoff} handoff${counts.handoff === 1 ? '' : 's'}`);
-  if (counts.alert) parts.push(`${counts.alert} alert${counts.alert === 1 ? '' : 's'}`);
   return parts.join(' · ');
 }
 

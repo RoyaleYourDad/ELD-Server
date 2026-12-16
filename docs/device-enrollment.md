@@ -118,7 +118,6 @@ other stores), which holds only public keys.
 `requireDevice` on:
 
 - `POST /api/registry/handoff` (plus `ELD_HANDOFF_SECRET` still enforced)
-- `POST /api/trucks-guard/alerts` (plus secret/Origin check still enforced)
 
 Admin routes (`/api/admin/*`, import, reset, backups, ops) keep the existing
 cookie auth; they must additionally accept a device signature so the extension's
@@ -138,8 +137,7 @@ whoever is signed in to the portal on that machine at that moment:
   report and every action to `data/device-activity.jsonl`
   (`{ at, deviceId, kind, portal, email, name, detail }`).
 - `kind` is `identity` (sign-in seen), `marks` (Location Review push, with
-  mark count), `handoff` (Rtelogs token for the driver index) or `alert`
-  (Trucks Guard).
+  mark count) or `handoff` (Rtelogs token for the driver index).
 - Marks buckets stay keyed by portal account (`<email>` / `zms:<email>`), so
   marks follow the signed-in person, not the machine. Any account an approved
   device reports gets a bucket, directory-linked or not; the directory only
@@ -174,7 +172,7 @@ The **Devices** screen keeps a compact History shortcut with the same data.
 
 - Global parser limit drops to `64kb` and applies only to public routes.
 - Protected routes mount their own parser after the auth middleware:
-  marks `2mb`, import `5mb`, alerts `16kb`, templates `200kb`.
+  marks `2mb`, import `5mb`, templates `200kb`.
 - Add a global limiter: 300 requests / minute / IP for `/api/*`, using the
   existing rate-limit helper.
 
@@ -182,7 +180,7 @@ The **Devices** screen keeps a compact History shortcut with the same data.
 
 `ELD_REQUIRE_DEVICE=1` (default on for production) makes every non-public route
 device-or-admin. `ELD_ALLOW_LEGACY_CLIENTS=1` temporarily permits the old
-`x-lr-email` marks behaviour and unsigned alerts, with a startup warning, so an
+`x-lr-email` marks behaviour, with a startup warning, so an
 existing deployment can migrate one device at a time. Default off.
 
 ## Extension behaviour

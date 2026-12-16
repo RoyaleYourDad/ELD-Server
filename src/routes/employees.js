@@ -3,7 +3,7 @@
 
 const express = require('express');
 const store = require('../core/store');
-const { validateEmployee, validateManager, validateTemplatesBundle, diffEmployees } = require('../core/validate');
+const { validateEmployee, validateTemplatesBundle, diffEmployees } = require('../core/validate');
 const { requireDevice, jsonBody } = require('../middleware/device-auth');
 const { writeHelpers, auditActor, audit, requireServerAdminApi, touch, countsOf, diffCounts } = require('../spine');
 
@@ -18,7 +18,6 @@ function has(obj, key) {
 function localCounts(c) {
   return {
     employees: Array.isArray(c.employees) ? c.employees.length : 0,
-    managers: Array.isArray(c.managers) ? c.managers.length : 0,
     templates: c.templates && Array.isArray(c.templates.templates) ? c.templates.templates.length : 0,
     buttons: c.templates && Array.isArray(c.templates.dropdownButtons) ? c.templates.dropdownButtons.length : 0,
   };
@@ -36,7 +35,6 @@ function planImport(body) {
   const errors = [];
   const next = { ...state() };
   const employeesGiven = Array.isArray(body.employees);
-  const managersGiven = Array.isArray(body.managers);
 
   if (employeesGiven) {
     const out = [];
@@ -75,25 +73,6 @@ function planImport(body) {
     next.employees = out;
   }
 
-  if (managersGiven) {
-    const out = [];
-    const seen = new Set();
-    body.managers.forEach((raw, i) => {
-      const r = validateManager(raw);
-      if (!r.ok) {
-        errors.push(`managers[${i}]: ${r.error}`);
-        return;
-      }
-      if (seen.has(r.value.email)) {
-        errors.push(`managers[${i}]: duplicate email ${r.value.email}`);
-        return;
-      }
-      seen.add(r.value.email);
-      out.push(r.value);
-    });
-    next.managers = out;
-  }
-
   if (bundle !== undefined && bundle !== null) {
     if (typeof bundle !== 'object' || Array.isArray(bundle)) {
       errors.push('templates must be an object.');
@@ -113,7 +92,7 @@ function planImport(body) {
     next,
     counts: localCounts(next),
     diff,
-    touched: { employees: employeesGiven, managers: managersGiven, templates: bundle !== undefined && bundle !== null },
+    touched: { employees: employeesGiven, templates: bundle !== undefined && bundle !== null },
   };
 }
 

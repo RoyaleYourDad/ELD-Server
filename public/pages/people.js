@@ -20,7 +20,6 @@ import { store } from '../data/store.js';
 
 const SEGMENTS = [
   { id: 'directory', label: 'Directory' },
-  { id: 'managers', label: 'Managers' },
   { id: 'marks', label: 'Marks' },
 ];
 
@@ -250,7 +249,6 @@ export default {
 
     const mem = {
       directory: initialSegState('directory'),
-      managers: initialSegState('managers'),
       marks: initialSegState('marks'),
     };
 
@@ -275,7 +273,6 @@ export default {
         segment: active,
         filters: {
           directory: mem.directory,
-          managers: mem.managers,
           marks: mem.marks,
         },
       });
@@ -660,105 +657,6 @@ export default {
     }
 
 
-    function renderManagers() {
-      const cache = mem.managers;
-      let mgrBar = null;
-
-      const rowsFor = () => {
-        const managers = store.state.config.managers || [];
-        const st = mgrBar ? mgrBar.getState() : { search: cache.search };
-        return managers
-          .filter((m) => searchMatch(st.search || '', [m.email, m.name, m.note]))
-          .map((m) => ({ ...m, displayName: m.name || '', note: m.note || null }));
-      };
-
-      const columns = [
-        {
-          key: 'email', label: 'Email', width: 260, kind: 'link', sortable: true, minWidth: 200,
-          render: (value) => el('a', { href: `mailto:${value}`, text: value, title: value }),
-        },
-        { key: 'displayName', label: 'Name', width: 220, kind: 'text', sortable: true, minWidth: 140 },
-        { key: 'note', label: 'Note', width: 320, kind: 'text', sortable: true, minWidth: 180 },
-        { key: '__actions', label: '\u22ef', width: 152, align: 'right', kind: 'actions' },
-      ];
-
-      const rowActions = [
-        { label: 'Edit', onClick: (row) => openManagerDrawer(row) },
-        { label: 'Copy email', onClick: (row) => copyText(row.email) },
-        { label: 'Delete', danger: true, onClick: (row) => deleteManager(row) },
-      ];
-
-      const view = el('div', { class: 'ui-stack' });
-      const s0 = store.state;
-      if (s0.ui.errors.managers) {
-        view.appendChild(el('div', {
-          class: 'ui-banner ui-banner--danger',
-          attrs: { role: 'alert' },
-          text: errMessage(s0.ui.errors.managers),
-        }));
-      }
-
-      const bar = createFilterBar({
-        search: { value: cache.search, placeholder: 'Search managers', onChange: () => onFilter() },
-        actions: [{ label: 'Add manager', variant: 'primary', onClick: openNewManager }],
-        onChange: () => onFilter(),
-        onReset: () => onFilter(),
-      });
-      mgrBar = bar;
-
-      const table = createTable({
-        columns,
-        rows: [],
-        getRowKey: 'email',
-        rowKey: 'email',
-        caption: 'Managers',
-        sort: cache.sort,
-        rowActions,
-        onRowClick: (row) => openManagerDrawer(row),
-        onSortChange: (sort) => { cache.sort = sort; saveState(); },
-        loading: 'first',
-        emptyState: {
-          title: 'No managers yet.',
-          hint: 'Add a manager email to include managers in config exports.',
-          action: { label: 'Add manager', onClick: openNewManager },
-        },
-      });
-
-      table.el.querySelector('.ui-table')?.classList.add('people-table--managers');
-
-      function apply() {
-        const s = store.state;
-        const managersError = s.ui.errors.managers;
-        const loaded = !!s.ui.loaded.managers;
-        table.update({
-          rows: managersError ? [] : rowsFor(),
-          loading: !loaded && !managersError ? 'first' : false,
-          error: managersError ? { message: errMessage(managersError), retry: retryManagers } : null,
-        });
-      }
-
-      function onFilter() {
-        const st = bar.getState();
-        cache.search = st.search;
-        saveState();
-        apply();
-      }
-
-      view.append(bar.el, table.el);
-      apply();
-      function signature() {
-        const s = store.state;
-        return [active, s.config.managers, s.ui.loaded.managers ? 1 : 0,
-          s.ui.errors.managers ? 'e' : '', cache.search || ''];
-      }
-      return { el: view, refresh: apply, signature };
-    }
-
-    async function retryManagers() {
-      try { await store.load('managers'); } catch {   }
-    }
-
-
     function renderMarks() {
       const cache = mem.marks;
       let marksBar = null;
@@ -1008,9 +906,7 @@ export default {
       preserveView(root, () => {
         root.replaceChildren(el('style', { text: PAGE_CSS }), segBar());
         offlineBanner = null;
-        const built = active === 'directory'
-          ? renderDirectory()
-          : active === 'managers' ? renderManagers() : renderMarks();
+        const built = active === 'directory' ? renderDirectory() : renderMarks();
         mounted = { ...built, seg: active };
         root.appendChild(built.el);
         mounted.sig = built.signature();
@@ -1164,127 +1060,6 @@ export default {
           save,
         ],
         initialFocus: operatorId,
-        onCancel: () => modal.close(),
-      });
-      modal.open();
-    }
-
-    function openManagerDrawer(manager) {
-      const originalEmail = manager.email;
-      const email = input({ type: 'email', value: manager.email || '', maxLength: 254, mono: true, ariaLabel: 'Email' });
-      const name = input({ value: manager.name || '', maxLength: 200, ariaLabel: 'Name' });
-      const note = input({ type: 'textarea', value: manager.note || '', maxLength: 500, ariaLabel: 'Note' });
-      const fEmail = field({ label: 'Email', input: email, required: true });
-      const fName = field({ label: 'Name', input: name });
-      const fNote = field({ label: 'Note', input: note, hint: 'Max 500 characters' });
-
-      const drawer = createDrawer({
-        title: 'Edit manager',
-        subtitle: originalEmail,
-        width: 480,
-        footer: {
-          note: 'Updates this manager only.',
-          secondary: { label: 'Cancel', variant: 'ghost', onClick: () => drawer.close() },
-          primary: {
-            label: 'Save',
-            variant: 'primary',
-            onClick: async () => {
-              [fEmail, fName, fNote].forEach((f) => f.setError(null));
-              drawer.setError(null);
-              drawer.setBusy(true);
-              try {
-                await store.actions.managers.update(originalEmail, {
-                  email: email.value.trim(),
-                  name: name.value.trim() || null,
-                  note: note.value.trim() || null,
-                });
-                await Promise.all([store.load('managers').catch(() => {}), refreshRevision()]);
-                toast('Manager updated.', { kind: 'neutral' });
-                drawer.setBusy(false);
-                drawer.close();
-                refresh();
-              } catch (err) {
-                const message = errMessage(err);
-                if (/email|already exists/i.test(message)) fEmail.setError(message);
-                drawer.setError(message);
-                drawer.setBusy(false);
-              }
-            },
-          },
-        },
-        onClose: () => { drawer.el.remove(); },
-      });
-
-      drawer.panel.querySelector('.ui-drawer-body').append(
-        el('div', { class: 'people-section' }, fEmail, fName, fNote),
-      );
-      drawer.open();
-      setTimeout(() => email.focus(), 0);
-    }
-
-    async function deleteManager(manager) {
-      const ok = await createConfirm({
-        title: `Delete manager ${manager.email}?`,
-        message: 'Removes this manager from config exports. This cannot be undone.',
-        confirmLabel: 'Delete',
-        destructive: true,
-        requirePhrase: manager.email,
-      });
-      if (!ok) return;
-      try {
-        await store.actions.managers.remove(manager.email);
-        await Promise.all([store.load('managers').catch(() => {}), refreshRevision()]);
-        toast(`Manager ${manager.email} deleted.`, { kind: 'neutral' });
-        refresh();
-      } catch (err) {
-        toast(retryText(err), { kind: 'danger' });
-      }
-    }
-
-    function openNewManager() {
-      const email = input({ type: 'email', value: '', maxLength: 254, mono: true, ariaLabel: 'Email' });
-      const name = input({ value: '', maxLength: 200, ariaLabel: 'Name' });
-      const note = input({ type: 'textarea', value: '', maxLength: 500, ariaLabel: 'Note' });
-      const fEmail = field({ label: 'Email', input: email, required: true });
-      const fName = field({ label: 'Name', input: name });
-      const fNote = field({ label: 'Note', input: note });
-
-      let modal;
-      const save = {
-        label: 'Add manager',
-        variant: 'primary',
-        loadingLabel: 'Adding\u2026',
-        onClick: async () => {
-          fEmail.setError(null);
-          modal.setError(null);
-          modal.setBusy(true);
-          try {
-            await store.actions.managers.create({
-              email: email.value.trim(),
-              name: name.value.trim() || null,
-              note: note.value.trim() || null,
-            });
-            await Promise.all([store.load('managers').catch(() => {}), refreshRevision()]);
-            toast(`Manager ${email.value.trim()} added.`, { kind: 'neutral' });
-            modal.close();
-            refresh();
-          } catch (err) {
-            const message = errMessage(err);
-            if (/email|already exists/i.test(message)) fEmail.setError(message);
-            modal.setError(retryText(err));
-            modal.setBusy(false);
-          }
-        },
-      };
-      modal = createModal({
-        title: 'Add manager',
-        description: 'Managers are included in config exports.',
-        body: [fEmail, fName, fNote],
-        actions: [
-          { label: 'Cancel', variant: 'secondary', onClick: () => modal.close() },
-          save,
-        ],
-        initialFocus: email,
         onCancel: () => modal.close(),
       });
       modal.open();
@@ -1636,7 +1411,7 @@ export default {
           field({ label: 'JSON file', input: file }),
           field({ label: 'Or paste JSON', input: textarea }),
           modeField,
-          el('div', { class: 'people-muted', text: 'Templates and managers are not changed here.' }),
+          el('div', { class: 'people-muted', text: 'Templates are not changed here.' }),
           diffHost,
         ],
         actions: [
@@ -2204,7 +1979,6 @@ export default {
 
     Promise.all([
       store.load('employees').catch(() => {}),
-      store.load('managers').catch(() => {}),
       store.load('marks').catch(() => {}),
       store.load('marksAlarms', { limit: ALARMS_LIMIT }).catch(() => {}),
       store.load('marksJoinReport').catch(() => {}),

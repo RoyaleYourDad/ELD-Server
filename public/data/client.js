@@ -438,22 +438,6 @@ const employees = {
     request('/employees/dry-run', { ...opts, method: 'POST', body }),
 };
 
-/* ---------------------------------------------------------------- managers */
-
-const managers = {
-  list: (opts) => request('/managers', opts),
-  replace: (list, opts) => request('/managers', { ...opts, method: 'PUT', body: list }),
-  create: (input, opts) => request('/managers', { ...opts, method: 'POST', body: input }),
-  remove: (email, opts) =>
-    request(`/managers/${encodeURIComponent(email)}`, { ...opts, method: 'DELETE' }),
-  update: (email, input, opts) =>
-    request(`/managers/${encodeURIComponent(email)}`, {
-      ...opts,
-      method: 'PUT',
-      body: input,
-    }),
-};
-
 /* ----------------------------------------------------- templates & buttons */
 
 const templates = {
@@ -628,7 +612,6 @@ export const api = {
   crawler,
   meta,
   employees,
-  managers,
   templates,
   buttons,
   configOps,

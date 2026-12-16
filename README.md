@@ -4,7 +4,7 @@ Optional, self-hosted backend for the **ELD Tools Hub** Chrome extension.
 
 The extension works fully standalone. Run this server when a whole company wants to
 share configuration instead of each person maintaining their own: one employee
-directory, one manager list, one set of Copy Info templates, a driver
+directory, one set of Copy Info templates, a driver
 index built once, and Location Review marks that follow the person rather than the
 browser.
 
@@ -19,7 +19,6 @@ is public.
 | Area | Server provides |
 | --- | --- |
 | Employee directory | Account email → operator ID, shared by every install |
-| Managers | Shared manager list for the company's own tools |
 | Copy Info | Templates, dropdown buttons and the main template |
 | Driver index | One crawler builds it; every client downloads it |
 | Location Review | Per-portal-account check marks, synced across devices; the server also keeps a per-PC history of who was signed in and what they did |
@@ -119,7 +118,7 @@ with a token you control.
 | Surface | Access |
 | --- | --- |
 | `/api/enroll/start`, `/api/enroll/status` | Public, rate limited; the extension holds the `requestId` |
-| `/api/config`, `/api/employees`, `/api/managers`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Approved device signature, or admin session |
+| `/api/config`, `/api/employees`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Approved device signature, or admin session |
 | `/api/lr/marks` (GET/PUT) | Approved device signature + the signed-in portal account (`x-lr-email`, `x-lr-source`), and the account must be the one the device reported for that portal (`403 IDENTITY_MISMATCH` otherwise); `?as=` for the admin console |
 | `/api/device/identity` | Approved device signature; reports which portal account is signed in on that PC |
 | `/api/admin/device-history`, `/api/admin/device-history/:id` | Admin session; per-PC sign-in sessions and activity for the History page |

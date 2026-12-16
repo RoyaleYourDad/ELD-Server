@@ -62,23 +62,6 @@ function validateEmployee(input, { requireId = true } = {}) {
   };
 }
 
-function validateManager(input) {
-  if (!isPlainObject(input)) return { ok: false, error: 'Manager must be an object.' };
-
-  const email = str(input.email, 254);
-  if (!email) return { ok: false, error: 'email is required.' };
-  if (!EMAIL_RE.test(email)) return { ok: false, error: `email looks invalid: ${email}` };
-
-  return {
-    ok: true,
-    value: {
-      email: email.toLowerCase(),
-      name: str(input.name, 200) || null,
-      note: str(input.note, 500) || null,
-    },
-  };
-}
-
 function validateTemplate(input) {
   if (!isPlainObject(input)) return { ok: false, error: 'Template must be an object.' };
 
@@ -294,7 +277,6 @@ function diffEmployees(current, next) {
 module.exports = {
   isPlainObject,
   validateEmployee,
-  validateManager,
   validateTemplate,
   validateButton,
   validateTemplatesBundle,

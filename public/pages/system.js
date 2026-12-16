@@ -66,7 +66,7 @@ function fmtBytes(value) {
 
 function fmtCounts(c) {
   if (!c) return EM;
-  return `${c.employees ?? 0}e \u00b7 ${c.managers ?? 0}m \u00b7 ${c.templates ?? 0}t \u00b7 ${c.buttons ?? 0}b`;
+  return `${c.employees ?? 0}e \u00b7 ${c.templates ?? 0}t \u00b7 ${c.buttons ?? 0}b`;
 }
 
 function viewKey(name, params) {
@@ -435,13 +435,11 @@ export default {
           }
           const snapCounts = {
             employees: Array.isArray(snap.employees) ? snap.employees.length : 0,
-            managers: Array.isArray(snap.managers) ? snap.managers.length : 0,
             templates: snap.templates && Array.isArray(snap.templates.templates) ? snap.templates.templates.length : 0,
             buttons: snap.templates && Array.isArray(snap.templates.dropdownButtons) ? snap.templates.dropdownButtons.length : 0,
           };
           const curCounts = {
             employees: store.state.config.employees.length,
-            managers: store.state.config.managers.length,
             templates: store.state.config.templates.templates.length,
             buttons: store.state.config.buttons.length,
           };
@@ -459,7 +457,6 @@ export default {
             sectionHeading('Delta'),
             el('div', { style: { fontSize: 'var(--fs-2)' } },
               `employees ${delta(snapCounts.employees, curCounts.employees)} \u00b7 `
-              + `managers ${delta(snapCounts.managers, curCounts.managers)} \u00b7 `
               + `templates ${delta(snapCounts.templates, curCounts.templates)} \u00b7 `
               + `buttons ${delta(snapCounts.buttons, curCounts.buttons)}`),
           );
@@ -473,7 +470,6 @@ export default {
         const current = store.state.config;
         const curCounts = {
           employees: current.employees.length,
-          managers: current.managers.length,
           templates: current.templates.templates.length,
           buttons: current.buttons.length,
         };
@@ -528,7 +524,6 @@ export default {
         const summaryRows = [
           ['Captured at', summary.at == null ? EM : absTime(summary.at)],
           ['Employees', summary.employees],
-          ['Managers', summary.managers],
           ['Marks buckets', summary.marksBuckets],
           ['Audit entries', summary.auditCount],
           ['Tokens excluded', summary.tokensExcluded ? 'yes' : 'no'],
@@ -629,7 +624,7 @@ export default {
         const ok = await createConfirm({
           title: `Restore ${file.name}?`,
           message: `Captured ${summary.at ? absTime(summary.at) : 'at an unknown time'}: `
-            + `${summary.employees} employees, ${summary.managers} managers, ${summary.marksBuckets} marks buckets. `
+            + `${summary.employees} employees, ${summary.marksBuckets} marks buckets. `
             + 'Replaces the current config and marks and writes a new revision. '
             + 'The file is also saved to the backup list. This cannot be undone from here.',
           confirmLabel: 'Restore and save',
@@ -1558,7 +1553,7 @@ export default {
       el('div', {},
         el('div', { text: 'Reset config', style: { fontSize: 'var(--fs-3)', fontWeight: 'var(--fw-medium)', color: 'var(--c-text-1)' } }),
         el('div', {
-          text: 'Empties employees, managers, templates and buttons. Marks, tokens, logs and backups are not touched. This cannot be undone from here.',
+          text: 'Empties employees, templates and buttons. Marks, tokens, logs and backups are not touched. This cannot be undone from here.',
           style: { fontSize: 'var(--fs-2)', color: 'var(--c-text-2)', maxWidth: '72ch' },
         }),
       ),
@@ -1604,7 +1599,6 @@ export default {
         ['Revision', mono(h.revision)],
         ['Updated', relCell(h.updatedAt)],
         ['Employees', el('span', { text: Number.isFinite(counts.employees) ? String(counts.employees) : EM })],
-        ['Managers', el('span', { text: Number.isFinite(counts.managers) ? String(counts.managers) : EM })],
         ['Templates', el('span', { text: Number.isFinite(counts.templates) ? String(counts.templates) : EM })],
         ['Buttons', el('span', { text: Number.isFinite(counts.buttons) ? String(counts.buttons) : EM })],
         ['Server clock', mono(h.serverTime)],
@@ -1788,13 +1782,12 @@ export default {
     resetBtn.addEventListener('click', async () => {
       const counts = {
         employees: store.state.config.employees.length,
-        managers: store.state.config.managers.length,
         templates: store.state.config.templates.templates.length,
         buttons: store.state.config.buttons.length,
       };
       const ok = await createConfirm({
         title: 'Reset all config?',
-        message: `Clears ${counts.employees} employees \u00b7 ${counts.managers} managers \u00b7 ${counts.templates} templates \u00b7 ${counts.buttons} buttons. `
+        message: `Clears ${counts.employees} employees \u00b7 ${counts.templates} templates \u00b7 ${counts.buttons} buttons. `
           + 'Marks, tokens, logs and backups are not touched. This cannot be undone from here; the prior state is only in revisions and backups.',
         confirmLabel: 'Reset',
         destructive: true,

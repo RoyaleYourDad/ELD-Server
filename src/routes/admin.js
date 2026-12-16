@@ -40,14 +40,6 @@ function directoryHasEmail(email) {
   );
 }
 
-function peerAddress(req) {
-  return String((req.socket && req.socket.remoteAddress) || '');
-}
-
-function isLoopback(address) {
-  return address === '::1' || address === '127.0.0.1' || address === '::ffff:127.0.0.1';
-}
-
 function setSessionCookie(res, token) {
   const secure = !!(res.req && res.req.secure);
   res.setHeader(
@@ -71,13 +63,6 @@ router.get('/api/admin/status', (req, res) => {
 });
 
 router.post('/api/admin/setup', async (req, res) => {
-  if (!adminStore.hasPassword() && !isLoopback(peerAddress(req))) {
-    return res.status(403).json({
-      ok: false,
-      error:
-        'First-time setup must be run on the machine that hosts the server. Open http://localhost:8787 there, or call this API from a local shell.',
-    });
-  }
   const password = req.body && req.body.password;
   const r = await adminStore.setPassword(password);
   if (!r.ok) return res.status(400).json({ ok: false, error: r.error });

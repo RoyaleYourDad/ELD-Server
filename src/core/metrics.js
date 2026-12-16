@@ -12,7 +12,7 @@ let totalRequests = 0;
 const byStatus = Object.create(null);
 const routes = new Map();
 
-const RATE_LIMIT_NAMES = ['handoff', 'marks', 'trucksGuardAlerts'];
+const RATE_LIMIT_NAMES = ['handoff', 'marks'];
 const rateLimits = Object.create(null);
 for (const name of RATE_LIMIT_NAMES) rateLimits[name] = 0;
 

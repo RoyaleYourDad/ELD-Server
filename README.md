@@ -4,7 +4,7 @@ Optional, self-hosted backend for the **ELD Tools Hub** Chrome extension.
 
 The extension works fully standalone. Run this server when a whole company wants to
 share configuration instead of each person maintaining their own: one employee
-directory, one Trucks Guard manager list, one set of Copy Info templates, a driver
+directory, one manager list, one set of Copy Info templates, a driver
 index built once, and Location Review marks that follow the person rather than the
 browser.
 
@@ -19,11 +19,11 @@ is public.
 | Area | Server provides |
 | --- | --- |
 | Employee directory | Account email → operator ID, shared by every install |
-| Trucks Guard | Which accounts are managers (and so keep fleet controls) |
+| Managers | Shared manager list for the company's own tools |
 | Copy Info | Templates, dropdown buttons and the main template |
 | Driver index | One crawler builds it; every client downloads it |
 | Location Review | Per-portal-account check marks, synced across devices; the server also keeps a per-PC history of who was signed in and what they did |
-| Operations | Audit log, backups, config history, metrics, guard alerts |
+| Operations | Audit log, backups, config history, metrics |
 
 Two things worth stating plainly up front:
 
@@ -53,9 +53,10 @@ npm start
 
 Then:
 
-1. Set the admin password **on the machine running the server** — open
-   <http://localhost:8787/> there, or on a headless host run this in a shell on
-   that machine (inside the container for Docker):
+1. Open the console from any browser — the machine itself, another PC on the LAN, or
+   a custom DNS name such as `https://hub.example.uz` — and set the admin password.
+   First-run setup is not restricted to localhost, so you can complete it remotely
+   (or run this in a local shell if you prefer):
 
    ```bash
    curl -sS -X POST http://127.0.0.1:8787/api/admin/setup \
@@ -63,9 +64,8 @@ Then:
      -d '{"password":"at-least-12-characters"}'
    ```
 
-   First-run setup is loopback-only and there is no setup token; it cannot be
-   completed from a remote browser. Set the password before exposing the port
-   or putting a proxy in front.
+   Set the password immediately after the server becomes reachable. Anyone who can
+   reach a fresh server before you do can claim it.
 2. Install the extension. It sends an enrollment request automatically on first
    run and on every browser start; the hub shows the request code.
 3. In the console: **System → Devices**, approve the request — or select several
@@ -78,8 +78,10 @@ Then:
 
 The extension's shipped default is `http://admin.eld-tools.com:8787`. Point that name
 at the server machine in your DNS (or a hosts file), or change the address in the
-hub's server settings to the machine's IP. `admin.eld-tools.com` is allowed as a Host
-header by default; any other domain must be listed in `ELD_ALLOWED_HOSTS`.
+hub's server settings to any origin: a custom `.uz` domain, a LAN IP, or a reverse
+proxy URL. The server accepts any Host header and does not require a particular port
+or domain. Include the port only when the server itself listens on that port; behind a
+TLS proxy on 443 the URL has no port.
 
 `npm start` runs `scripts/free-port.mjs` first, which stops a previous copy of this
 server if it still holds the port. Set `PORT` to use a different one.
@@ -98,10 +100,8 @@ environment.
 | `HOST` | `0.0.0.0` | Bind address; `0.0.0.0` is reachable from the LAN |
 | `ELD_DATA_DIR` | `./data` | Where state is written (point this at a volume) |
 | `ELD_TLS_CERT`, `ELD_TLS_KEY` | — | Set both to serve HTTPS directly, no proxy needed |
-| `ELD_ALLOWED_HOSTS` | — | Comma-separated extra Host names, needed behind a domain proxy |
 | `ELD_TRUST_PROXY` | off | Express `trust proxy` value; set it when behind a reverse proxy |
 | `ELD_HANDOFF_SECRET` | — | Shared secret the extension must present when handing off a portal token |
-| `ELD_ALERT_SECRET` | — | Shared secret for Trucks Guard alert posts |
 | `ELD_REQUIRE_DEVICE` | `1` | `0` disables device enforcement in development only (`NODE_ENV !== production`) |
 | `ELD_ALLOW_LEGACY_CLIENTS` | off | Temporarily accept unsigned legacy clients during migration |
 | `ELD_ENROLL_TTL_MINUTES` | `1440` | How long a pending request stays approvable (1 minute–7 days) |
@@ -124,7 +124,7 @@ with a token you control.
 | `/api/device/identity` | Approved device signature; reports which portal account is signed in on that PC |
 | `/api/admin/device-history`, `/api/admin/device-history/:id` | Admin session; per-PC sign-in sessions and activity for the History page |
 | `/api/admin/devices/:id/activity` | Admin session; raw per-PC activity entries (also used by the Devices screen) |
-| `/api/registry/handoff`, `/api/trucks-guard/alerts` | Approved device, plus the configured secret |
+| `/api/registry/handoff` | Approved device, plus the configured secret |
 | Config writes, imports, backups, restore, index rebuild | Admin session, or an approved device |
 | Admin console (`/ui/`) | Admin session |
 
@@ -133,9 +133,8 @@ Known limitations, stated rather than hidden:
 - **One process per data directory.** There is no locking between processes.
 - **Plain HTTP by default.** Set `ELD_TLS_CERT`/`ELD_TLS_KEY`, or terminate TLS at a
   proxy and set `ELD_TRUST_PROXY`. Do not expose plain HTTP to the internet.
-- **First-run setup is loopback-only.** Complete it on the server machine (or from a
-  local shell / `docker exec`). A same-host reverse proxy makes remote requests appear
-  to come from loopback, so set the password before putting a proxy in front.
+- **First-run setup is reachable from anywhere.** Set the admin password immediately
+  after the server is reachable. There is no loopback-only guard and no setup token.
 - **Server-side portal tokens are stored unencrypted** (they are needed to crawl the
   API). Protect the data directory and keep the server on your own network.
 - **Legacy mode weakens everything.** `ELD_ALLOW_LEGACY_CLIENTS=1` exists only to
@@ -173,7 +172,6 @@ src/core/              Domain modules
   registry-store.js    Handed-off bearer tokens, masked on read
   marks-store.js       Location Review marks per portal account
   index-crawler.js     Builds the driver index from the ELD API
-  alerts-store.js      Trucks Guard alert log
   audit-store.js       Append-only audit trail
   config-history.js    Revision snapshots + restore
   backup.js            Full backup / restore

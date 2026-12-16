@@ -1886,13 +1886,7 @@ export default {
         el('dt', { text: 'Revision' }), el('dd', {}, el('span', { class: 'people-mono', text: String(marks.revision ?? EM_DASH) })),
       ));
 
-      const alerts = data.alerts || {};
       const audit = data.audit || {};
-      host.appendChild(el('div', { class: 'people-h', text: 'Alerts' }));
-      host.appendChild(el('dl', { class: 'people-kv' },
-        el('dt', { text: 'Count' }), el('dd', { text: count(alerts.count) ?? '0' }),
-        el('dt', { text: 'Last alert' }), el('dd', {}, alerts.lastAt ? timeCell(alerts.lastAt) : document.createTextNode(EM_DASH)),
-      ));
       host.appendChild(el('div', { class: 'people-h', text: 'Audit' }));
       host.appendChild(el('dl', { class: 'people-kv' },
         el('dt', { text: 'Count' }), el('dd', { text: count(audit.count) ?? '0' }),

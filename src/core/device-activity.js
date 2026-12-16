@@ -10,7 +10,7 @@ const ACTIVITY_FILE = path.join(DATA_DIR, 'device-activity.jsonl');
 const ROTATE_BYTES = 8 * 1024 * 1024;
 const MAX_ENTRY_CHARS = 1200;
 const DEVICE_ID_RE = /^dev_[0-9a-f]{16}$/;
-const KINDS = ['identity', 'marks', 'handoff', 'alert'];
+const KINDS = ['identity', 'marks', 'handoff'];
 const PORTALS = ['rtelogs', 'zms'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

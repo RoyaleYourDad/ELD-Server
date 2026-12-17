@@ -489,7 +489,7 @@ router.get('/api/storage', requireAdminOrDevice, (req, res) => {
   };
   walk(DATA_DIR, 1);
 
-  for (const known of ['config.json', 'location-marks.json', 'token-registry.json', 'drivers-index.json', 'index-status.json', 'audit.jsonl', 'config-history.jsonl']) {
+  for (const known of ['config.json', 'token-registry.json', 'drivers-index.json', 'index-status.json', 'audit.jsonl', 'config-history.jsonl']) {
     if (!rows.some((r) => r.file === known)) rows.push(fileStats(path.join(DATA_DIR, known)));
   }
   rows.sort((a, b) => b.bytes - a.bytes);

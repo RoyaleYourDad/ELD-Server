@@ -63,6 +63,77 @@ function normalizeLabel(value) {
   return trimmed || null;
 }
 
+// Default labels reported by the extension look like "Windows extension" or
+// "Chrome extension". Number them in enrollment order: "Windows extension 1",
+// "Windows extension 2", ... so multiple PCs stay distinguishable.
+function isAutoExtensionLabel(label) {
+  const s = typeof label === 'string' ? label.trim() : '';
+  return !!s && /^(.+?)\s+extension$/i.test(s) && !/\s+\d+$/.test(s);
+}
+
+function numberedLabelNumber(label, base) {
+  if (typeof label !== 'string') return 0;
+  const m = /^(.*?)\s+(\d+)$/.exec(label.trim());
+  if (!m || m[1].toLowerCase() !== base.toLowerCase()) return 0;
+  const n = Number.parseInt(m[2], 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function maxLabelNumber(store, base) {
+  let max = 0;
+  for (const d of store.devices || []) {
+    if (!d) continue;
+    max = Math.max(max, numberedLabelNumber(d.label, base));
+  }
+  for (const p of store.pending || []) {
+    if (!p || p.status !== 'pending') continue;
+    max = Math.max(max, numberedLabelNumber(p.label, base));
+  }
+  return max;
+}
+
+function orderedExtensionLabel(store, rawLabel) {
+  const base = (normalizeLabel(rawLabel) || 'Extension').replace(/\s+/g, ' ');
+  if (!isAutoExtensionLabel(base)) return base;
+  const next = maxLabelNumber(store, base) + 1;
+  return `${base} ${next}`.slice(0, MAX_LABEL_CHARS);
+}
+
+function migrateAutoExtensionLabels(store) {
+  let changed = false;
+  const legacy = (store.devices || [])
+    .filter((d) => d && isAutoExtensionLabel(d.label))
+    .sort(
+      (a, b) =>
+        String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
+        String(a.deviceId || '').localeCompare(String(b.deviceId || ''))
+    );
+  const bases = new Map();
+  for (const d of legacy) {
+    const base = normalizeLabel(d.label).replace(/\s+/g, ' ');
+    const key = base.toLowerCase();
+    if (!bases.has(key)) bases.set(key, { base, list: [] });
+    bases.get(key).list.push(d);
+  }
+  for (const { base, list } of bases.values()) {
+    let max = maxLabelNumber(store, base);
+    for (const d of list) {
+      max += 1;
+      d.label = `${base} ${max}`.slice(0, MAX_LABEL_CHARS);
+      changed = true;
+    }
+  }
+  for (const p of store.pending || []) {
+    if (!p || !p.deviceId) continue;
+    const dev = (store.devices || []).find((d) => d.deviceId === p.deviceId);
+    if (dev && p.label !== dev.label && (p.status === 'approved' || isAutoExtensionLabel(p.label))) {
+      p.label = dev.label;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function publicJwk(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   if (raw.kty !== 'EC' || raw.crv !== 'P-256') return null;
@@ -202,7 +273,8 @@ function load() {
   }
   try {
     cache = normalize(JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8')));
-    if (refresh(cache)) persist(cache);
+    const migrated = migrateAutoExtensionLabels(cache);
+    if (refresh(cache) || migrated) persist(cache);
     return cache;
   } catch (e) {
     const backup = `${DEVICES_FILE}.corrupt-${Date.now()}`;
@@ -243,6 +315,10 @@ function startEnrollment({ publicKeyJwk, label, userAgent, ip } = {}) {
       (Date.parse(p.expiresAt) || 0) > now
   );
   if (active) {
+    if (isAutoExtensionLabel(active.label)) {
+      active.label = orderedExtensionLabel(store, active.label);
+      save(store);
+    }
     return {
       ok: true,
       requestId: active.requestId,
@@ -266,7 +342,7 @@ function startEnrollment({ publicKeyJwk, label, userAgent, ip } = {}) {
     code: makeCode(),
     publicKeyJwk: jwk,
     fingerprint,
-    label: normalizeLabel(label),
+    label: orderedExtensionLabel(store, label),
     userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 300) : null,
     ip: typeof ip === 'string' ? ip.slice(0, 64) : null,
     createdAt,
@@ -328,11 +404,13 @@ function approve(requestId, { label } = {}) {
 
   const deviceId = `dev_${crypto.randomBytes(8).toString('hex')}`;
   const now = new Date().toISOString();
+  const requestedLabel = normalizeLabel(label);
+  const finalLabel = requestedLabel || orderedExtensionLabel(store, entry.label);
   const device = {
     deviceId,
     publicKeyJwk: entry.publicKeyJwk,
     fingerprint: entry.fingerprint,
-    label: normalizeLabel(label) || entry.label,
+    label: finalLabel,
     identities: {},
     code: entry.code,
     createdAt: now,
@@ -343,6 +421,7 @@ function approve(requestId, { label } = {}) {
   store.devices.push(device);
   entry.status = 'approved';
   entry.deviceId = deviceId;
+  entry.label = finalLabel;
   save(store);
   return { ok: true, deviceId, code: entry.code };
 }

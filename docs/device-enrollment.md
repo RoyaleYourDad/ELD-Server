@@ -187,12 +187,19 @@ existing deployment can migrate one device at a time. Default off.
 
 - On install/startup the background worker calls `autoEnroll()`: it generates
   the keypair, posts `/api/enroll/start` and shows the code in the hub, with no
-  click. It retries at most every 10 minutes and stops permanently for an
-  admin denial or a revocation until the user explicitly re-enrolls.
+  click. It retries on a 30-minute alarm and stops permanently for an admin
+  denial or a revocation until the user explicitly re-enrolls. While a request
+  is pending it polls `/api/enroll/status` every 30 seconds so approval is
+  detected immediately and triggers marks/registry sync.
 - If no server origin has been saved, `autoEnroll()` first probes
   `GET /api/health` on the built-in default and only enrolls when a config
   server answers. An install with no server never posts its public key to a
   random host.
+- The hub's Config server card has a **Use server** toggle. When it is off, all
+  automatic server contact stops: every server alarm (enrollment retry, pending
+  approval poll, config refresh, driver index, registry handoff, marks sync) is
+  cleared and the background sync functions return `skipped: server-disabled`
+  without fetching. Turning it back on immediately probes, enrolls and syncs.
 - The hub displays the pending code and a waiting state. All sensitive features
   are disabled until approved.
 - On `401 ENROLL_REQUIRED`, clear cached state and show the enrollment prompt.

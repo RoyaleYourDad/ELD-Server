@@ -286,6 +286,9 @@ export default {
       try {
         const overview = await api.history.overview();
         devices = overview && Array.isArray(overview.devices) ? overview.devices : [];
+        devices.sort((a, b) =>
+          deviceLabel(a).localeCompare(deviceLabel(b), undefined, { numeric: true, sensitivity: 'base' })
+        );
 
         const previous = pcSelect.value;
         const options = [{ value: '', label: `All PCs (${devices.length})` }];

@@ -65,6 +65,14 @@ const handoffRateLimited = createRateLimiter({
   onLimit: () => metrics.countRateLimit('handoff'),
 });
 
+// Page loads and short-lived service-worker restarts used to re-handoff the
+// same token every minute. Collapse identical repeats per device and stop
+// re-probing Rtelogs when the saved token was already verified recently.
+// Slightly below the 10-minute extension handoff alarm so normal ticks are
+// accepted even with small timer jitter.
+const HANDOFF_DEDUPE_MS = 9 * 60 * 1000;
+const TOKEN_REPROBE_MS = 24 * 60 * 60 * 1000;
+
 let firstTokenSeen = registry.hasAnyToken();
 
 const router = express.Router();
@@ -106,12 +114,29 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
     });
   }
 
-  const probe = await probeToken(token);
-  if (probe.networkError) {
-    return res.status(502).json({ ok: false, error: 'Token verification unavailable.' });
+  const now = Date.now();
+  const existingEntry = registry.get(email);
+  const sameToken = !!(existingEntry && existingEntry.token === token);
+  const tokenFresh = sameToken && !existingEntry.staleAt;
+  const tokenAtMs = Date.parse((existingEntry && existingEntry.updatedAt) || '') || 0;
+  const reportedAtMs = Date.parse((reported && reported.at) || '') || 0;
+  const duplicate =
+    tokenFresh &&
+    now - tokenAtMs < HANDOFF_DEDUPE_MS &&
+    now - reportedAtMs < HANDOFF_DEDUPE_MS;
+  if (duplicate) {
+    return res.json({ ok: true, deduped: true });
   }
-  if (!probe.ok) {
-    return res.status(400).json({ ok: false, error: 'token rejected' });
+
+  const needProbe = !(tokenFresh && now - tokenAtMs < TOKEN_REPROBE_MS);
+  if (needProbe) {
+    const probe = await probeToken(token);
+    if (probe.networkError) {
+      return res.status(502).json({ ok: false, error: 'Token verification unavailable.' });
+    }
+    if (!probe.ok) {
+      return res.status(400).json({ ok: false, error: 'token rejected' });
+    }
   }
 
   const hadToken = registry.hasAnyToken();

@@ -3,10 +3,15 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const { DATA_DIR } = require('./paths');
 const auditStore = require('./audit-store');
+// Legacy single-file store. On load it is migrated into MARKS_DIR (one JSON per
+// employee bucket) and moved to backups/ so nothing is lost.
 const MARKS_FILE = path.join(DATA_DIR, 'location-marks.json');
+const MARKS_DIR = path.join(DATA_DIR, 'location-marks');
+const MARKS_META_FILE = path.join(MARKS_DIR, '_meta.json');
 const INDEX_FILE = path.join(DATA_DIR, 'drivers-index.json');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -181,34 +186,171 @@ function normalize(input) {
   return out;
 }
 
+function ensureMarksDir() {
+  ensureDataDir();
+  if (!fs.existsSync(MARKS_DIR)) fs.mkdirSync(MARKS_DIR, { recursive: true });
+}
+
+// Deterministic, filesystem-safe (Windows + POSIX) filename for a bucket key.
+// The real key is also stored inside the JSON.
+function bucketFileName(key) {
+  const raw = String(key || '').toLowerCase();
+  const slug = raw.replace(/[^a-z0-9._-]+/g, '_').replace(/^[._]+|[._]+$/g, '').slice(0, 48) || 'bucket';
+  const hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12);
+  return `${slug}_${hash}.json`;
+}
+
+function writeJsonAtomic(file, value) {
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+function writeBucketFile(key, bucket) {
+  const k = String(key || '').toLowerCase();
+  if (!k || k === '$meta') return;
+  ensureMarksDir();
+  writeJsonAtomic(path.join(MARKS_DIR, bucketFileName(k)), {
+    key: k,
+    marks: isPlainObject(bucket && bucket.marks) ? bucket.marks : {},
+    updatedAt: bucket && typeof bucket.updatedAt === 'string' ? bucket.updatedAt : null,
+    revision: bucket && Number.isFinite(bucket.revision) ? Math.floor(bucket.revision) : 0,
+    history: Array.isArray(bucket && bucket.history) ? bucket.history : [],
+  });
+}
+
+function writeMetaFile(store) {
+  ensureMarksDir();
+  writeJsonAtomic(MARKS_META_FILE, (store && store.$meta) || { lastPrune: null });
+}
+
+function listBucketFiles() {
+  try {
+    return fs.readdirSync(MARKS_DIR).filter((n) => n.endsWith('.json') && n !== '_meta.json');
+  } catch {
+    return [];
+  }
+}
+
+function removeBucketFile(key) {
+  try {
+    fs.unlinkSync(path.join(MARKS_DIR, bucketFileName(key)));
+  } catch {}
+}
+
+function loadMetaFile() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(MARKS_META_FILE, 'utf8'));
+    return normalize({ $meta: parsed }).$meta;
+  } catch {
+    return { lastPrune: null };
+  }
+}
+
+function migrateLegacyFile(store) {
+  if (!fs.existsSync(MARKS_FILE)) return;
+  let legacy;
+  try {
+    legacy = normalize(JSON.parse(fs.readFileSync(MARKS_FILE, 'utf8')));
+  } catch (e) {
+    console.error(`[marks] legacy location-marks.json is unreadable (${e.message}); leaving it untouched`);
+    return;
+  }
+  let migrated = 0;
+  for (const [key, bucket] of Object.entries(legacy)) {
+    if (key === '$meta') {
+      if ((!store.$meta || !store.$meta.lastPrune) && legacy.$meta && legacy.$meta.lastPrune) {
+        store.$meta = legacy.$meta;
+      }
+      continue;
+    }
+    if (store[key]) continue;
+    store[key] = bucket;
+    writeBucketFile(key, bucket);
+    migrated += 1;
+  }
+  writeMetaFile(store);
+  let dest = null;
+  try {
+    const backupDir = path.join(DATA_DIR, 'backups');
+    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    dest = path.join(backupDir, `location-marks-legacy-${stamp}.json`);
+    fs.renameSync(MARKS_FILE, dest);
+  } catch (e) {
+    console.error(`[marks] could not move legacy location-marks.json to backups: ${e.message}`);
+  }
+  console.log(
+    `[marks] migrated ${migrated} employee bucket(s) from location-marks.json to ${path.basename(MARKS_DIR)}/` +
+      (dest ? ` (legacy kept at backups/${path.basename(dest)})` : '')
+  );
+}
+
 function load() {
   if (cache) return cache;
   ensureDataDir();
-  if (!fs.existsSync(MARKS_FILE)) {
-    cache = emptyStore();
-    return cache;
-  }
-  try {
-    const raw = fs.readFileSync(MARKS_FILE, 'utf8');
-    cache = normalize(JSON.parse(raw));
-  } catch (e) {
-    const backup = `${MARKS_FILE}.corrupt-${Date.now()}`;
+  ensureMarksDir();
+  const store = emptyStore();
+  store.$meta = loadMetaFile();
+  for (const name of listBucketFiles()) {
+    const full = path.join(MARKS_DIR, name);
     try {
-      fs.renameSync(MARKS_FILE, backup);
-      console.error(`[marks] location-marks.json was unreadable (${e.message}); moved to ${path.basename(backup)}`);
-    } catch {}
-    cache = emptyStore();
+      const raw = JSON.parse(fs.readFileSync(full, 'utf8'));
+      const key = raw && typeof raw.key === 'string' ? raw.key.toLowerCase() : '';
+      const bucket = key ? normalizeBucket(raw) : null;
+      if (!key || !bucket) throw new Error('missing key or invalid bucket');
+      store[key] = bucket;
+    } catch (e) {
+      const backup = `${full}.corrupt-${Date.now()}`;
+      try {
+        fs.renameSync(full, backup);
+        console.error(`[marks] ${name} was unreadable (${e.message}); moved to ${path.basename(backup)}`);
+      } catch {}
+    }
   }
+  migrateLegacyFile(store);
+  cache = store;
   return cache;
 }
 
-function save(store) {
-  ensureDataDir();
-  const tmp = `${MARKS_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
-  fs.renameSync(tmp, MARKS_FILE);
+function saveBucket(key, bucket) {
+  const k = String(key || '').toLowerCase();
+  writeBucketFile(k, bucket);
+  const store = cache || emptyStore();
+  store[k] = bucket;
   cache = store;
   return store;
+}
+
+// Full-store save kept for restore/admin callers; normal pushes use saveBucket
+// and only rewrite one employee's file.
+function save(store) {
+  ensureMarksDir();
+  const next = store && typeof store === 'object' ? store : emptyStore();
+  const kept = new Set();
+  for (const [key, bucket] of Object.entries(next)) {
+    if (key === '$meta' || !isPlainObject(bucket)) continue;
+    const k = key.toLowerCase();
+    kept.add(k);
+    if (k !== key) delete next[key];
+    next[k] = bucket;
+    writeBucketFile(k, bucket);
+  }
+  for (const name of listBucketFiles()) {
+    const full = path.join(MARKS_DIR, name);
+    let key = null;
+    try {
+      key = String(JSON.parse(fs.readFileSync(full, 'utf8')).key || '').toLowerCase();
+    } catch {}
+    if (key && !kept.has(key)) {
+      try {
+        fs.unlinkSync(full);
+      } catch {}
+    }
+  }
+  writeMetaFile(next);
+  cache = next;
+  return next;
 }
 
 function reload() {
@@ -384,8 +526,7 @@ function putMarks(email, marks, { action = 'push', by = null, actorDetail = null
   bucket.revision = (bucket.revision || 0) + 1;
   bucket.updatedAt = new Date().toISOString();
   recordHistory(bucket, { action, by, actorDetail, prevMarks });
-  store[key] = bucket;
-  save(store);
+  saveBucket(key, bucket);
   const counts = countBucket(bucket.marks);
   return { revision: bucket.revision, updatedAt: bucket.updatedAt, ...counts };
 }
@@ -400,7 +541,7 @@ function wipe(email, { by = 'admin', actorDetail = null } = {}) {
   bucket.revision = (bucket.revision || 0) + 1;
   bucket.updatedAt = new Date().toISOString();
   recordHistory(bucket, { action: 'wipe', by, actorDetail, prevMarks });
-  save(store);
+  saveBucket(key, bucket);
   return { revision: bucket.revision, updatedAt: bucket.updatedAt };
 }
 
@@ -418,6 +559,7 @@ function pruneOlderThan(days, { by = 'admin' } = {}) {
     const at = Date.parse(bucket.updatedAt || '') || 0;
     if (at && at < cutoff) {
       delete store[email];
+      removeBucketFile(email);
       pruned.push(email);
     }
   }
@@ -425,7 +567,7 @@ function pruneOlderThan(days, { by = 'admin' } = {}) {
     ...(store.$meta || {}),
     lastPrune: { at: new Date().toISOString(), days: d, pruned, by },
   };
-  save(store);
+  writeMetaFile(store);
   return { pruned, days: d };
 }
 
@@ -510,7 +652,7 @@ function pruneDrivers(email, { ttlDays, dryRun = false, by = 'admin', actorDetai
   }
 
   applyDriverPrune(bucket, removed, { by, actorDetail });
-  save(store);
+  saveBucket(key, bucket);
 
   return { ok: true, email: key, removed, kept, dryRun: false, revision: bucket.revision, updatedAt: bucket.updatedAt };
 }
@@ -525,7 +667,6 @@ function pruneDriversAll({ ttlDays, dryRun = false, by = 'admin', actorDetail = 
   const store = load();
 
   const results = [];
-  let changed = false;
   for (const email of Object.keys(store)) {
     if (email === '$meta') continue;
     const bucket = store[email];
@@ -534,7 +675,7 @@ function pruneDriversAll({ ttlDays, dryRun = false, by = 'admin', actorDetail = 
     if (!removed.length && !dryRun) continue;
     if (!dryRun && removed.length) {
       applyDriverPrune(bucket, removed, { by, actorDetail });
-      changed = true;
+      saveBucket(email, bucket);
     }
     results.push({
       ok: true,
@@ -546,7 +687,6 @@ function pruneDriversAll({ ttlDays, dryRun = false, by = 'admin', actorDetail = 
     });
   }
 
-  if (changed) save(store);
   return { ok: true, results, removedTotal: results.reduce((n, r) => n + r.removed.length, 0), dryRun: !!dryRun };
 }
 
@@ -558,7 +698,6 @@ function pruneMarksOlderThan(days = MARK_RETENTION_DAYS, { dryRun = false, by = 
   const results = [];
   let removedItems = 0;
   let removedDrivers = 0;
-  let changed = false;
 
   for (const [bucketKey, bucket] of Object.entries(store)) {
     if (bucketKey === '$meta' || !bucket || !isPlainObject(bucket.marks)) continue;
@@ -597,12 +736,10 @@ function pruneMarksOlderThan(days = MARK_RETENTION_DAYS, { dryRun = false, by = 
         bucket.revision = (bucket.revision || 0) + 1;
         bucket.updatedAt = new Date().toISOString();
         recordHistory(bucket, { action: 'prune-old', by, actorDetail: `${bucketRemovedItems} item(s) older than ${d}d`, prevMarks });
-        changed = true;
+        saveBucket(bucketKey, bucket);
       }
     }
   }
-
-  if (changed) save(store);
 
   if (!dryRun && (removedItems || removedDrivers)) {
     console.log(`[marks] pruned ${removedItems} mark item(s) / ${removedDrivers} driver(s) older than ${d}d across ${results.length} bucket(s)`);
@@ -936,6 +1073,7 @@ module.exports = {
   MAX_KEY_CHARS,
   MAX_MARKS_BYTES,
   MARKS_FILE,
+  MARKS_DIR,
   INDEX_FILE,
   DATA_DIR,
   load,

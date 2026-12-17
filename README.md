@@ -53,7 +53,7 @@ npm start
 Then:
 
 1. Open the console from any browser — the machine itself, another PC on the LAN, or
-   a custom DNS name such as `https://hub.example.uz` — and set the admin password.
+   a custom DNS name such as `https://ext.start-team.uz` — and set the admin password.
    First-run setup is not restricted to localhost, so you can complete it remotely
    (or run this in a local shell if you prefer):
 
@@ -75,7 +75,7 @@ Then:
 4. The extension retries every 30 minutes if the server was unreachable. Revoke a
    device at any time from the same screen.
 
-The extension's shipped default is `http://admin.eld-tools.com:8787`. Point that name
+The extension's shipped default is `https://ext.start-team.uz`. Point that name
 at the server machine in your DNS (or a hosts file), or change the address in the
 hub's server settings to any origin: a custom `.uz` domain, a LAN IP, or a reverse
 proxy URL. The server accepts any Host header and does not require a particular port

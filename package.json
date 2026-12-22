@@ -11,12 +11,14 @@
     "predev": "node scripts/free-port.mjs",
     "dev": "node --watch server.js",
     "free-port": "node scripts/free-port.mjs",
-    "seed": "node scripts/seed-employees.mjs"
+    "seed": "node scripts/seed-employees.mjs",
+    "tools": "node scripts/tools.mjs"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
+    "esbuild": "^0.28.2",
     "express": "^5.3.0"
   }
 }

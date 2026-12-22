@@ -1,14 +1,12 @@
-# ELD Tools Hub — Config Server
+# ELD Tools Hub - Config Server
 
-Optional, self-hosted backend for the **ELD Tools Hub** Chrome extension.
+Self-hosted backend for the **ELD Tools Hub** Chrome extension vessel.
 
-The extension works fully standalone. Run this server when a whole company wants to
-share configuration instead of each person maintaining their own: one employee
-directory, one set of Copy Info templates, a driver
-index built once, and Location Review marks that follow the person rather than the
-browser.
+The extension ships no tool code. It is a generic vessel that downloads the tool
+catalog, content scripts, popups and bundled background scripts from this server at
+runtime. The server also stores shared configuration, builds the driver index and
+keeps Location Review marks that follow the person rather than the browser.
 
-Nothing here is required to use the extension, and the developer operates no server.
 This is software you run on your own machine or LAN. It is MIT-licensed and the source
 is public.
 
@@ -18,27 +16,23 @@ is public.
 
 | Area | Server provides |
 | --- | --- |
-| Employee directory | Account email → operator ID, shared by every install |
+| Tools | Tool catalog + source files, popup hosting, on-demand background bundles, admin Tools editor |
+| Employee directory | Account email -> operator ID, shared by every install |
 | Copy Info | Templates, dropdown buttons and the main template |
 | Driver index | One crawler builds it; every client downloads it |
-| Location Review | Per-portal-account check marks, synced across devices; the server also keeps a per-PC history of who was signed in and what they did |
+| Location Review | Per-portal-account check marks, synced across installs |
 | Operations | Audit log, backups, config history, metrics |
 
-Two things worth stating plainly up front:
+Access model:
 
-- **Every request that touches shared data must come from an approved device.** The
-  extension generates a key pair on first run; an admin approves the public key in the
-  console. Requests are signed and the server rejects unknown, revoked, replayed or
-  stale ones. Source inspection alone does not get you in.
-- **Most admin routes require the admin password.** Enrollment approval,
-  history and the console are session-gated. Deliberate exceptions: an
-  approved device (no password) may import, reset, create/restore/delete
-  backups and run jobs, so a fleet PC can recover the config without the
-  password. If you want those admin-only, change `requireAdminOrDevice` to
-  `requireServerAdminApi` in `src/routes/config.js`, `src/routes/ops.js` and
-  the session routes in `src/routes/admin.js`.
-
-See [`docs/device-enrollment.md`](docs/device-enrollment.md) for the protocol.
+- **Reads are public.** The extension vessel fetches `/api/tools`, `/tool-files/*`,
+  `/api/config`, `/api/employees`, `/api/drivers-index` and marks without an account
+  or device certificate. There is no device enrollment.
+- **Every write is admin-gated.** Creating, editing, importing or deleting tools,
+  changing config, restoring backups and rebuilding the index require the admin
+  password (session cookie or admin token). `/api/registry/handoff` is the one
+  public POST and can optionally require `ELD_HANDOFF_SECRET`.
+- **Admin console** at `/ui/` is session-gated.
 
 ---
 
@@ -52,10 +46,8 @@ npm start
 
 Then:
 
-1. Open the console from any browser — the machine itself, another PC on the LAN, or
-   a custom DNS name such as `https://ext.start-team.uz` — and set the admin password.
-   First-run setup is not restricted to localhost, so you can complete it remotely
-   (or run this in a local shell if you prefer):
+1. Open the console from any browser - localhost, another PC on the LAN, or a custom
+   DNS name such as `https://ext.start-team.uz` - and set the admin password:
 
    ```bash
    curl -sS -X POST http://127.0.0.1:8787/api/admin/setup \
@@ -65,22 +57,21 @@ Then:
 
    Set the password immediately after the server becomes reachable. Anyone who can
    reach a fresh server before you do can claim it.
-2. Install the extension. It sends an enrollment request automatically on first
-   run and on every browser start; the hub shows the request code.
-3. In the console: **System → Devices**, approve the request — or select several
-   and use **Approve selected** for a mass rollout. A PC is never bound to an
-   employee: whoever is signed in to Rtelogs/ZMS on that machine is the actor,
-   and the **History** page shows, per PC, per signed-in session and per
-   application, who did what and when.
-4. The extension retries every 30 minutes if the server was unreachable. Revoke a
-   device at any time from the same screen.
+2. Install the extension and point it at this server (hub -> Config server). The
+   vessel downloads `/api/tools` and registers the remote content scripts.
+3. In the console open **Tools** to edit tool source files, manifests, popups and
+   DNR rules, create new tools or import/export the catalog. Changes are picked up by
+   the extension on its next refresh (or immediately from the hub's **Refresh tools**
+   button).
+4. Content scripts run as Chrome user scripts. On `chrome://extensions` enable
+   Developer mode (or the **Allow User Scripts** toggle on newer Chrome versions) for
+   the extension; otherwise the hub reports that content scripts are unavailable.
 
-The extension's shipped default is `https://ext.start-team.uz`. Point that name
-at the server machine in your DNS (or a hosts file), or change the address in the
-hub's server settings to any origin: a custom `.uz` domain, a LAN IP, or a reverse
-proxy URL. The server accepts any Host header and does not require a particular port
-or domain. Include the port only when the server itself listens on that port; behind a
-TLS proxy on 443 the URL has no port.
+The extension's shipped default is `https://ext.start-team.uz`. Point that name at the
+server machine in your DNS (or a hosts file), or change the address in the hub's server
+settings to any origin: a custom `.uz` domain, a LAN IP, or a reverse proxy URL. The
+server accepts any Host header. Include the port only when the server itself listens on
+that port; behind a TLS proxy on 443 the URL has no port.
 
 `npm start` runs `scripts/free-port.mjs` first, which stops a previous copy of this
 server if it still holds the port. Set `PORT` to use a different one.
@@ -89,7 +80,7 @@ server if it still holds the port. Set `PORT` to use a different one.
 
 `server/.env` is loaded automatically at startup, before any other module reads the
 environment. Copy `.env.example` to `.env` and edit it, or set variables in the real
-environment — real environment variables take precedence over `.env`. Restart the
+environment - real environment variables take precedence over `.env`. Restart the
 server after editing it. To load a different file, set `ELD_ENV_FILE` in the real
 environment.
 
@@ -98,18 +89,12 @@ environment.
 | `PORT` | `8787` | Listen port |
 | `HOST` | `0.0.0.0` | Bind address; `0.0.0.0` is reachable from the LAN |
 | `ELD_DATA_DIR` | `./data` | Where state is written (point this at a volume) |
-| `ELD_TLS_CERT`, `ELD_TLS_KEY` | — | Set both to serve HTTPS directly, no proxy needed |
+| `ELD_TLS_CERT`, `ELD_TLS_KEY` | - | Set both to serve HTTPS directly, no proxy needed |
 | `ELD_TRUST_PROXY` | off | Express `trust proxy` value; set it when behind a reverse proxy |
-| `ELD_HANDOFF_SECRET` | — | Shared secret the extension must present when handing off a portal token |
-| `ELD_REQUIRE_DEVICE` | `1` | `0` disables device enforcement in development only (`NODE_ENV !== production`) |
-| `ELD_ALLOW_LEGACY_CLIENTS` | off | Temporarily accept unsigned legacy clients during migration |
-| `ELD_ENROLL_TTL_MINUTES` | `1440` | How long a pending request stays approvable (1 minute–7 days) |
-| `ELD_ENROLL_MAX_PENDING` | `256` | Pending requests kept before the oldest is evicted (8–2048) |
+| `ELD_HANDOFF_SECRET` | - | Optional shared secret for the portal token handoff |
+| `ELD_HANDOFF_TRUST` | off | `1` skips probing a handed-off token before storing it |
 | `ELD_CAPTURE_LOG_ROWS` | off | `1` writes raw crawler rows into `data/` for debugging (contains personal data) |
 | `ELD_ENV_FILE` | `./.env` | Env file to load instead of the default; must be set in the real environment |
-
-`ELD_HANDOFF_TRUST=1` skips probing a handed-off token before storing it — only use it
-with a token you control.
 
 ---
 
@@ -117,14 +102,11 @@ with a token you control.
 
 | Surface | Access |
 | --- | --- |
-| `/api/enroll/start`, `/api/enroll/status` | Public, rate limited; the extension holds the `requestId` |
-| `/api/config`, `/api/employees`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Approved device signature, or admin session |
-| `/api/lr/marks` (GET/PUT) | Approved device signature + the signed-in portal account (`x-lr-email`, `x-lr-source`), and the account must be the one the device reported for that portal (`403 IDENTITY_MISMATCH` otherwise); `?as=` for the admin console |
-| `/api/device/identity` | Approved device signature; reports which portal account is signed in on that PC |
-| `/api/admin/device-history`, `/api/admin/device-history/:id` | Admin session; per-PC sign-in sessions and activity for the History page |
-| `/api/admin/devices/:id/activity` | Admin session; raw per-PC activity entries (also used by the Devices screen) |
-| `/api/registry/handoff` | Approved device, plus the configured secret |
-| Config writes, imports, backups, restore, index rebuild | Admin session, or an approved device |
+| `/api/tools`, `/api/tools/:id`, `/api/tools/:id/source`, `/api/tools/:id/background-bundle`, `/tool-files/*` | Public read |
+| `/api/config`, `/api/employees`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Public read |
+| `/api/lr/marks` (GET/PUT) | Public; the signed-in portal account is passed as `x-lr-email` / `x-lr-source`, or `?as=` for the admin console |
+| `/api/registry/handoff` | Public, plus the configured `ELD_HANDOFF_SECRET` when set |
+| `POST/PUT/DELETE /api/tools*`, `PUT/POST /api/tools/:id/source`, config writes, imports, backups, restore, index rebuild | Admin session or admin token |
 | Admin console (`/ui/`) | Admin session |
 
 Known limitations, stated rather than hidden:
@@ -136,8 +118,9 @@ Known limitations, stated rather than hidden:
   after the server is reachable. There is no loopback-only guard and no setup token.
 - **Server-side portal tokens are stored unencrypted** (they are needed to crawl the
   API). Protect the data directory and keep the server on your own network.
-- **Legacy mode weakens everything.** `ELD_ALLOW_LEGACY_CLIENTS=1` exists only to
-  migrate an existing deployment; turn it off when every install is enrolled.
+- **Tool code is trusted.** The server is the source of truth for code that runs in
+  the extension vessel; anyone with the admin password can change what the extension
+  executes.
 
 ---
 
@@ -147,12 +130,13 @@ Everything lives in `data/` as JSON or JSONL. Writes are atomic: the file is wri
 a temp path and renamed, so a kill mid-write cannot corrupt config. `data/` is
 gitignored and must never be committed.
 
-- **Backups** — System → Backups → *Create backup*. Bundles config, marks, index
-  metadata and history. **Tokens are excluded** so a backup never carries credentials.
-- **Config history** — the last 25 revisions are snapshotted; restore any of them.
-- **Retention** — 10 backup files, 25 snapshots. Older ones are pruned.
+- **Backups** - System -> Backups -> *Create backup*. Bundles config, marks, index
+  metadata and tool definitions. **Tokens are excluded** so a backup never carries
+  credentials.
+- **Config history** - the last 25 revisions are snapshotted; restore any of them.
+- **Retention** - 10 backup files, 25 snapshots. Older ones are pruned.
 
-Losing `data/` means re-entering the directory, templates and device approvals. Copy it
+Losing `data/` means re-entering the directory, templates and tool sources. Copy it
 somewhere safe, or point `ELD_DATA_DIR` at a backed-up volume.
 
 ---
@@ -165,9 +149,9 @@ src/core/              Domain modules
   store.js             Atomic JSON config store (temp file + rename)
   validate.js          All input validation
   admin-store.js       Admin password, sessions, lockout
-  device-store.js      Enrollment requests + approved device public keys
-  device-activity.js   Per-PC sign-in timeline and activity log
-  request-signature.js Canonical string, ECDSA verify, nonce cache
+  tools-store.js       Tool catalog + source file store
+  tools-seed.js        Loads seed/tools.json on first run
+  tool-bundle.js       esbuild virtual-FS bundler for tool background scripts
   registry-store.js    Handed-off bearer tokens, masked on read
   marks-store.js       Location Review marks per portal account
   index-crawler.js     Builds the driver index from the ELD API
@@ -179,14 +163,31 @@ src/core/              Domain modules
   jobs.js              Interval scheduler
   search.js            Cross-entity search
   write-helpers.js     Shared write path: save + snapshot + audit + emit
-src/middleware/        Device request gates (requireDevice etc.)
+src/middleware/        Access helpers (jsonBody / textBody)
 src/routes/            Express routers mounted by server.js
-public/                Admin console (vanilla ES modules, no build step)
+public/                Admin console + tool-runtime/bridge.js
+seed/tools.json        Initial tool catalog with source files
 scripts/               Port cleanup, employee seeding
 ```
 
-The console in `public/` is plain HTML/CSS/JS served statically — there is no build
+The console in `public/` is plain HTML/CSS/JS served statically - there is no build
 step and no framework. Open `/ui/kit.html` for a live component reference.
+
+### How the extension loads tools
+
+- `GET /api/tools` returns the full catalog (metadata + source files) so the vessel
+  can register content scripts and apply DNR rules.
+- `GET /api/tools/:id/background-bundle` (and `/tool-files/:id/_bundle/background.js`)
+  bundles the tool's ESM background scripts with esbuild into one classic IIFE.
+- `GET /tool-files/:id/<path>` serves popup pages and their assets. HTML files get
+  `/tool-files/_runtime/bridge.js` injected so popups can use `chrome.*` APIs through
+  the hub.
+- `GET /api/tools/:id/source` pulls one tool with all of its source files (public).
+- `PUT /api/tools/:id/source` (or `POST`) pushes source files from a terminal.
+  Send `{ "files": { ... } }` to replace only the files of an existing tool, or
+  include metadata fields (`name`, `sites`, `contentScripts`, ...) to update the
+  whole tool or create a new one. Needs the `x-admin-token` header. Get a token
+  with `POST /api/admin/extension-token` and the admin password.
 
 ---
 
@@ -209,4 +210,4 @@ Scripts load `.env` as well, so `npm run free-port` and `npm run seed` see the s
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT - see [LICENSE](LICENSE).

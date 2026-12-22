@@ -231,54 +231,17 @@ const auth = {
     request(`/admin/sessions/${encodeURIComponent(id)}`, { ...opts, method: 'DELETE' }),
 };
 
-/* ---------------------------------------------------------------- devices */
+/* ------------------------------------------------------------------ tools */
 
-const devices = {
-  /** Pending enrollment requests, newest first. */
-  pending: (opts) => request('/admin/enroll/pending', opts),
-  /** Approve one request; optional label and employee binding. */
-  approve: (requestId, body, opts) =>
-    request('/admin/enroll/approve', {
-      ...opts,
-      method: 'POST',
-      body: { requestId, ...(body || {}) },
-    }),
-  /** Approve many pending requests in one call (mass rollout). */
-  approveBulk: (requestIds, opts) =>
-    request('/admin/enroll/approve-bulk', {
-      ...opts,
-      method: 'POST',
-      body: { requestIds },
-    }),
-  /** Deny one pending request without creating a device. */
-  deny: (requestId, opts) =>
-    request('/admin/enroll/deny', {
-      ...opts,
-      method: 'POST',
-      body: { requestId },
-    }),
-  /** Approved devices; the server answers with a bare array. */
-  list: (opts) => request('/admin/devices', opts),
-  /** Per-PC sign-in timeline and activity (who was here, what they did). */
-  activity: (deviceId, opts) =>
-    request(`/admin/devices/${encodeURIComponent(deviceId)}/activity`, opts),
-  /** Kill switch: a revoked device can no longer read or write. */
-  revoke: (deviceId, opts) =>
-    request('/admin/devices/revoke', {
-      ...opts,
-      method: 'POST',
-      body: { deviceId },
-    }),
-};
-
-/* ----------------------------------------------------------------- history */
-
-const history = {
-  /** Per-PC overview: every device + last activity, users, session counts. */
-  overview: (opts) => request('/admin/device-history', opts),
-  /** One PC's sessions (per portal account), newest first. */
-  device: (deviceId, params, opts) =>
-    request(`/admin/device-history/${encodeURIComponent(deviceId)}`, { ...opts, query: params || {} }),
+const tools = {
+  /** Public tool catalog (the extension vessel syncs this). */
+  list: (opts) => request('/tools', opts),
+  get: (id, opts) => request(`/tools/${encodeURIComponent(id)}`, opts),
+  create: (tool, opts) => request('/tools', { ...opts, method: 'POST', body: tool }),
+  update: (id, tool, opts) =>
+    request(`/tools/${encodeURIComponent(id)}`, { ...opts, method: 'PUT', body: tool }),
+  remove: (id, opts) => request(`/tools/${encodeURIComponent(id)}`, { ...opts, method: 'DELETE' }),
+  import: (payload, opts) => request('/tools/import', { ...opts, method: 'POST', body: payload }),
 };
 
 /* ---------------------------------------------------------------- registry */
@@ -306,8 +269,8 @@ const marks = {
     request('/lr/marks', {
       ...opts,
       headers: { ...(opts && opts.headers), 'x-lr-email': email },
-      /* Admin-session callers identify the employee with `as`; device-signed
-         callers ignore it and use their bound employee. */
+      /* Admin-session callers identify the employee with `as`; extension callers
+         use x-lr-email and ignore `as`. */
       query: { ...(opts && opts.query), as: email },
       etag,
     }),
@@ -605,8 +568,7 @@ export const api = {
   request,
   etagCache,
   auth,
-  devices,
-  history,
+  tools,
   registry,
   marks,
   crawler,

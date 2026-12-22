@@ -4,7 +4,8 @@
 const express = require('express');
 const store = require('../core/store');
 const { validateTemplate, validateTemplatesBundle } = require('../core/validate');
-const { requireDevice, requireAdminOrDevice, jsonBody } = require('../middleware/device-auth');
+const { jsonBody } = require('../middleware/access');
+const { requireServerAdminApi } = require('../spine');
 const { auditActor, audit, touch, countsOf, diffCounts } = require('../spine');
 
 const state = () => store.get();
@@ -12,11 +13,11 @@ const state = () => store.get();
 const router = express.Router();
 
 
-router.get('/api/templates', requireDevice, (req, res) => {
+router.get('/api/templates', (req, res) => {
   res.json({ ok: true, templates: state().templates });
 });
 
-router.put('/api/templates', requireAdminOrDevice, ...jsonBody('200kb'), (req, res) => {
+router.put('/api/templates', requireServerAdminApi, ...jsonBody('200kb'), (req, res) => {
   const r = validateTemplatesBundle(req.body);
   if (!r.ok) return res.status(400).json({ ok: false, error: r.error });
 
@@ -31,7 +32,7 @@ router.put('/api/templates', requireAdminOrDevice, ...jsonBody('200kb'), (req, r
   audit(req, { action: 'templates.replace', target: 'templates', summary: diffCounts(before, countsOf(saved)), revision: saved.revision });
 });
 
-router.post('/api/templates', requireAdminOrDevice, ...jsonBody('200kb'), (req, res) => {
+router.post('/api/templates', requireServerAdminApi, ...jsonBody('200kb'), (req, res) => {
   const r = validateTemplate(req.body);
   if (!r.ok) return res.status(400).json({ ok: false, error: r.error });
 
@@ -45,7 +46,7 @@ router.post('/api/templates', requireAdminOrDevice, ...jsonBody('200kb'), (req, 
   audit(req, { action: 'templates.create', target: r.value.id, summary: { added: 1 }, revision: saved.revision });
 });
 
-router.put('/api/templates/:id', requireAdminOrDevice, ...jsonBody('200kb'), (req, res) => {
+router.put('/api/templates/:id', requireServerAdminApi, ...jsonBody('200kb'), (req, res) => {
   const id = req.params.id;
   const r = validateTemplate({ ...req.body, id });
   if (!r.ok) return res.status(400).json({ ok: false, error: r.error });
@@ -61,7 +62,7 @@ router.put('/api/templates/:id', requireAdminOrDevice, ...jsonBody('200kb'), (re
   audit(req, { action: 'templates.update', target: id, summary: { changed: 1 }, revision: saved.revision });
 });
 
-router.delete('/api/templates/:id', requireAdminOrDevice, (req, res) => {
+router.delete('/api/templates/:id', requireServerAdminApi, (req, res) => {
   const id = req.params.id;
   const c = state();
 
@@ -89,11 +90,11 @@ router.delete('/api/templates/:id', requireAdminOrDevice, (req, res) => {
 });
 
 
-router.get('/api/buttons', requireDevice, (req, res) => {
+router.get('/api/buttons', (req, res) => {
   res.json({ ok: true, dropdownButtons: state().templates.dropdownButtons });
 });
 
-router.put('/api/buttons', requireAdminOrDevice, ...jsonBody('200kb'), (req, res) => {
+router.put('/api/buttons', requireServerAdminApi, ...jsonBody('200kb'), (req, res) => {
   if (!Array.isArray(req.body)) {
     return res.status(400).json({ ok: false, error: 'Body must be an array of buttons.' });
   }

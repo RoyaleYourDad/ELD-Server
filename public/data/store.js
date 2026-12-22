@@ -47,8 +47,6 @@ const initial = () => ({
   crawler: { status: null, progress: null, history: [], index: null, indexMeta: null },
   audit: { entries: [], total: 0, offset: 0, count: 0 },
   sessions: { items: [], max: 0 },
-  devices: { items: [] },
-  enrollPending: { items: [] },
   backups: { items: [], max: 0, tokensExcluded: null },
   metrics: null,
   jobs: [],
@@ -248,22 +246,6 @@ const RESOURCES = {
         items: Array.isArray(d.backups) ? d.backups : [],
         max: Number.isFinite(d.max) ? d.max : 0,
         tokensExcluded: d.tokensExcluded === true,
-      },
-    }),
-  },
-  devices: {
-    fetchFn: () => api.devices.list(),
-    apply: (s, d) => ({
-      devices: {
-        items: Array.isArray(d) ? d : Array.isArray(d && d.devices) ? d.devices : [],
-      },
-    }),
-  },
-  enrollPending: {
-    fetchFn: () => api.devices.pending(),
-    apply: (s, d) => ({
-      enrollPending: {
-        items: Array.isArray(d) ? d : Array.isArray(d && d.requests) ? d.requests : [],
       },
     }),
   },
@@ -867,12 +849,6 @@ const actions = {
     loadHealth: () => load('health'),
     loadStorage: () => load('storage'),
     loadSessions: () => load('sessions'),
-    loadDevices: () => load('devices'),
-    loadPendingEnrollments: () => load('enrollPending'),
-    approveEnrollment: (requestId, body) => api.devices.approve(requestId, body),
-    approveEnrollments: (requestIds) => api.devices.approveBulk(requestIds),
-    denyEnrollment: (requestId) => api.devices.deny(requestId),
-    revokeDevice: (deviceId) => api.devices.revoke(deviceId),
   },
 
   view: {

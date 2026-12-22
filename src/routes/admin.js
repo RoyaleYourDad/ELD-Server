@@ -4,9 +4,7 @@
 const express = require('express');
 const bus = require('../core/events');
 const store = require('../core/store');
-const deviceStore = require('../core/device-store');
-const activity = require('../core/device-activity');
-const { requireAdminOrDevice, jsonBody } = require('../middleware/device-auth');
+const { jsonBody } = require('../middleware/access');
 const {
   ADMIN_COOKIE,
   adminStore,
@@ -131,12 +129,12 @@ router.post('/api/admin/logout', (req, res) => {
   audit(req, { action: 'admin.logout', target: actor, actor, outcome: 'ok' });
 });
 
-router.get('/api/admin/sessions', requireAdminOrDevice, (req, res) => {
+router.get('/api/admin/sessions', requireServerAdminApi, (req, res) => {
   const sessions = adminStore.listSessions(req.adminToken);
   res.json({ ok: true, sessions, max: adminStore.MAX_TOKENS });
 });
 
-router.delete('/api/admin/sessions/:id', requireAdminOrDevice, (req, res) => {
+router.delete('/api/admin/sessions/:id', requireServerAdminApi, (req, res) => {
   const r = adminStore.revokeSession(req.params.id, req.adminToken);
   if (r.ok) {
     audit(req, { action: 'admin.session-revoke', target: `session:${r.removed}`, outcome: 'ok' });
@@ -151,7 +149,7 @@ router.delete('/api/admin/sessions/:id', requireAdminOrDevice, (req, res) => {
   return res.status(404).json({ ok: false, error: 'Session not found.' });
 });
 
-router.post('/api/admin/change-password', requireAdminOrDevice, ...jsonBody('64kb'), async (req, res) => {
+router.post('/api/admin/change-password', requireServerAdminApi, ...jsonBody('64kb'), async (req, res) => {
   if (!adminStore.hasPassword()) {
     return res.status(400).json({ ok: false, error: 'No password set yet.' });
   }
@@ -159,7 +157,7 @@ router.post('/api/admin/change-password', requireAdminOrDevice, ...jsonBody('64k
   if (adminStore.isLockedOut(ip)) {
     return res.status(401).json({ ok: false, error: 'Too many attempts.', retryAfter: adminStore.lockoutRemainingSec(ip) });
   }
-  if (!isAdminAuthed(req) && !req.device) {
+  if (!isAdminAuthed(req)) {
     return res.status(401).json({ ok: false, error: 'Not logged in.' });
   }
   const body = req.body || {};
@@ -181,111 +179,6 @@ router.post('/api/admin/change-password', requireAdminOrDevice, ...jsonBody('64k
   });
 });
 
-
-router.get('/api/admin/enroll/pending', requireServerAdminApi, (req, res) => {
-  res.json(deviceStore.listPending());
-});
-
-router.post('/api/admin/enroll/approve', requireServerAdminApi, ...jsonBody('64kb'), (req, res) => {
-  const body = req.body || {};
-  const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
-  if (!requestId) {
-    return res.status(400).json({ ok: false, error: 'requestId is required.' });
-  }
-
-  const result = deviceStore.approve(requestId, { label: body.label });
-  if (!result.ok) {
-    if (result.code === 'NOT_FOUND') {
-      return res.status(404).json({ ok: false, error: 'Enrollment request not found.' });
-    }
-    if (result.code === 'EXPIRED') {
-      return res.status(410).json({ ok: false, error: 'Enrollment request expired.' });
-    }
-    if (result.code === 'ALREADY_APPROVED') {
-      return res.status(409).json({ ok: false, error: 'Enrollment request is already approved.', deviceId: result.deviceId });
-    }
-    return res.status(409).json({ ok: false, error: 'Enrollment request cannot be approved.' });
-  }
-
-  audit(req, { action: 'device.approve', target: result.deviceId });
-  res.json({ deviceId: result.deviceId, code: result.code });
-});
-
-router.post('/api/admin/enroll/approve-bulk', requireServerAdminApi, ...jsonBody('256kb'), (req, res) => {
-  const raw = req.body && Array.isArray(req.body.requestIds) ? req.body.requestIds : null;
-  if (!raw) {
-    return res.status(400).json({ ok: false, error: 'requestIds must be an array.' });
-  }
-
-  const ids = [...new Set(
-    raw
-      .filter((value) => typeof value === 'string' && value.trim())
-      .map((value) => value.trim())
-  )].slice(0, 500);
-  if (!ids.length) {
-    return res.status(400).json({ ok: false, error: 'requestIds is empty.' });
-  }
-
-  const approved = [];
-  const failed = [];
-  for (const requestId of ids) {
-    const result = deviceStore.approve(requestId, {});
-    if (!result.ok) {
-      failed.push({ requestId, code: result.code || 'ERROR' });
-      continue;
-    }
-    approved.push({ requestId, deviceId: result.deviceId });
-    audit(req, { action: 'device.approve', target: result.deviceId });
-  }
-
-  res.json({ ok: true, approved, failed });
-});
-
-router.post('/api/admin/enroll/deny', requireServerAdminApi, ...jsonBody('64kb'), (req, res) => {
-  const body = req.body || {};
-  const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
-  if (!requestId) {
-    return res.status(400).json({ ok: false, error: 'requestId is required.' });
-  }
-  const result = deviceStore.deny(requestId);
-  if (!result.ok) {
-    if (result.code === 'NOT_FOUND') {
-      return res.status(404).json({ ok: false, error: 'Enrollment request not found.' });
-    }
-    return res.status(409).json({ ok: false, error: 'Enrollment request cannot be denied.' });
-  }
-  audit(req, { action: 'device.deny', target: requestId });
-  res.json({ ok: true });
-});
-
-router.get('/api/admin/devices', requireServerAdminApi, (req, res) => {
-  res.json(deviceStore.listDevices());
-});
-
-router.get('/api/admin/devices/:deviceId/activity', requireServerAdminApi, (req, res) => {
-  const deviceId = typeof req.params.deviceId === 'string' ? req.params.deviceId.trim() : '';
-  const device = deviceStore.getDevice(deviceId);
-  if (!device || device.revokedAt) {
-    return res.status(404).json({ ok: false, error: 'Device not found or revoked.' });
-  }
-  const limitRaw = Number.parseInt(req.query.limit, 10);
-  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 1000) : 400;
-  res.json({ ok: true, entries: activity.forDevice(deviceId, { limit }) });
-});
-
-router.post('/api/admin/devices/revoke', requireServerAdminApi, ...jsonBody('64kb'), (req, res) => {
-  const body = req.body || {};
-  const deviceId = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
-  if (!deviceId) {
-    return res.status(400).json({ ok: false, error: 'deviceId is required.' });
-  }
-  const result = deviceStore.revoke(deviceId);
-  if (!result.ok) {
-    return res.status(404).json({ ok: false, error: 'Device not found.' });
-  }
-  audit(req, { action: 'device.revoke', target: deviceId });
-  res.json({ ok: true });
-});
 
 router.get('/api/admin/verify', (req, res) => {
   if (!isAdminAuthed(req)) return res.status(401).json({ ok: false, error: 'Not logged in.' });

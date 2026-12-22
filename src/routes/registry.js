@@ -5,13 +5,11 @@ const crypto = require('crypto');
 const express = require('express');
 const bus = require('../core/events');
 const registry = require('../core/registry-store');
-const deviceStore = require('../core/device-store');
-const activity = require('../core/device-activity');
 const crawler = require('../core/index-crawler');
 const store = require('../core/store');
 const metrics = require('../core/metrics');
 const { createRateLimiter } = require('../core/rate-limit');
-const { requireDevice, jsonBody } = require('../middleware/device-auth');
+const { jsonBody } = require('../middleware/access');
 const { audit, requireServerAdminApi } = require('../spine');
 
 function secretMatches(req) {
@@ -77,7 +75,7 @@ let firstTokenSeen = registry.hasAnyToken();
 
 const router = express.Router();
 
-router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (req, res) => {
+router.post('/api/registry/handoff', ...jsonBody('64kb'), async (req, res) => {
   if (!secretMatches(req)) {
     return res.status(403).json({ ok: false, error: 'Forbidden.' });
   }
@@ -104,26 +102,12 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
     return res.status(404).json({ ok: false, error: 'Unknown employee email.' });
   }
 
-  const deviceRecord = req.device ? deviceStore.getDevice(req.device.deviceId) : null;
-  const reported = deviceRecord && deviceRecord.identities && deviceRecord.identities.rtelogs;
-  if (reported && String(reported.email || '').trim().toLowerCase() !== email) {
-    return res.status(403).json({
-      ok: false,
-      code: 'IDENTITY_MISMATCH',
-      error: `This device last reported ${reported.email} for Rtelogs; refusing a handoff for ${email}.`,
-    });
-  }
-
   const now = Date.now();
   const existingEntry = registry.get(email);
   const sameToken = !!(existingEntry && existingEntry.token === token);
   const tokenFresh = sameToken && !existingEntry.staleAt;
   const tokenAtMs = Date.parse((existingEntry && existingEntry.updatedAt) || '') || 0;
-  const reportedAtMs = Date.parse((reported && reported.at) || '') || 0;
-  const duplicate =
-    tokenFresh &&
-    now - tokenAtMs < HANDOFF_DEDUPE_MS &&
-    now - reportedAtMs < HANDOFF_DEDUPE_MS;
+  const duplicate = tokenFresh && now - tokenAtMs < HANDOFF_DEDUPE_MS;
   if (duplicate) {
     return res.json({ ok: true, deduped: true });
   }
@@ -142,24 +126,12 @@ router.post('/api/registry/handoff', requireDevice, ...jsonBody('64kb'), async (
   const hadToken = registry.hasAnyToken();
 
   registry.upsert({ email, token, host });
-  if (req.device) {
-    deviceStore.recordIdentity(req.device.deviceId, { portal: 'rtelogs', email });
-  }
   res.json({ ok: true });
 
   try {
     bus.emit('registry.handoff', { email, host, firstEver: !hadToken });
   } catch {}
   audit(req, { action: 'registry.handoff', target: email });
-  if (req.device) {
-    activity.append({
-      deviceId: req.device.deviceId,
-      kind: 'handoff',
-      portal: 'rtelogs',
-      email,
-      detail: { host: host || null },
-    });
-  }
 
   const gapClosed = !hadToken || firstTokenSeen === false;
   if (gapClosed) {

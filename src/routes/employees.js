@@ -4,7 +4,7 @@
 const express = require('express');
 const store = require('../core/store');
 const { validateEmployee, validateTemplatesBundle, diffEmployees } = require('../core/validate');
-const { requireDevice, jsonBody } = require('../middleware/device-auth');
+const { jsonBody } = require('../middleware/access');
 const { writeHelpers, auditActor, audit, requireServerAdminApi, touch, countsOf, diffCounts } = require('../spine');
 
 const CLEARABLE = new Set(['name', 'internalId', 'email', 'zmsEmail']);
@@ -166,7 +166,7 @@ function mergeEmployees(current, patches) {
 
 const router = express.Router();
 
-router.get('/api/employees', requireDevice, (req, res) => {
+router.get('/api/employees', (req, res) => {
   res.json({ ok: true, employees: state().employees });
 });
 

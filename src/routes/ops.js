@@ -7,6 +7,7 @@ const path = require('path');
 
 const bus = require('../core/events');
 const store = require('../core/store');
+const toolsStore = require('../core/tools-store');
 const registry = require('../core/registry-store');
 const marks = require('../core/marks-store');
 const audit = require('../core/audit-store');
@@ -17,7 +18,8 @@ const search = require('../core/search');
 const crawler = require('../core/index-crawler');
 const writeHelpers = require('../core/write-helpers');
 const { DATA_DIR } = require('../core/paths');
-const { requireAdminOrDevice, jsonBody } = require('../middleware/device-auth');
+const { jsonBody } = require('../middleware/access');
+const { requireServerAdminApi } = require('../spine');
 const { validateConfig } = require('./config');
 
 const audit_ = writeHelpers.audit;
@@ -210,28 +212,43 @@ const applyRestore = async (plan, req) => {
     });
   }
 
+  let toolsRestored = null;
+  if (plan.tools != null) {
+    const restoredTools = toolsStore.restore(plan.tools);
+    if (!restoredTools.ok) {
+      throw new Error(`Backup tools failed validation: ${restoredTools.error}`);
+    }
+    toolsRestored = {
+      count: restoredTools.tools.length,
+      ids: restoredTools.tools.map((tool) => tool.id),
+      revision: restoredTools.state.revision,
+    };
+  }
+
   emit(req, 'config.changed', {
     revision: saved ? saved.revision : null,
     action: 'backup.restore',
     section: 'config',
   });
+  if (toolsRestored) emit(req, 'tools.changed', { revision: toolsRestored.revision, action: 'restore', id: null });
 
   return {
     configRevision: saved ? saved.revision : null,
     marks: marksApplied,
+    tools: toolsRestored,
     historyLimitations,
   };
 };
 
-router.get('/api/metrics', requireAdminOrDevice, (req, res) => {
+router.get('/api/metrics', requireServerAdminApi, (req, res) => {
   res.json(metrics.snapshot());
 });
 
-router.get('/api/jobs', requireAdminOrDevice, (req, res) => {
+router.get('/api/jobs', requireServerAdminApi, (req, res) => {
   res.json({ ok: true, jobs: jobs.status() });
 });
 
-router.post('/api/jobs/:name/run', requireAdminOrDevice, async (req, res) => {
+router.post('/api/jobs/:name/run', requireServerAdminApi, async (req, res) => {
   const name = String(req.params.name || '');
   const result = await jobs.runNow(name);
   if (result && result.code === 'NOT_FOUND') {
@@ -250,7 +267,7 @@ router.post('/api/jobs/:name/run', requireAdminOrDevice, async (req, res) => {
   res.json({ ok: true, result });
 });
 
-router.post('/api/backup', requireAdminOrDevice, (req, res) => {
+router.post('/api/backup', requireServerAdminApi, (req, res) => {
   const created = backup.create();
   if (!created.ok) return res.status(500).json(created);
   writeAudit(req, {
@@ -261,7 +278,7 @@ router.post('/api/backup', requireAdminOrDevice, (req, res) => {
   res.json({ ok: true, ...created });
 });
 
-router.get('/api/backups', requireAdminOrDevice, (req, res) => {
+router.get('/api/backups', requireServerAdminApi, (req, res) => {
   const files = backup.list();
   res.json({
     ok: true,
@@ -272,7 +289,7 @@ router.get('/api/backups', requireAdminOrDevice, (req, res) => {
   });
 });
 
-router.get('/api/backups/:name', requireAdminOrDevice, (req, res) => {
+router.get('/api/backups/:name', requireServerAdminApi, (req, res) => {
   const name = String(req.params.name || '');
   if (!backup.safeName(name)) {
     return res.status(400).json({ ok: false, error: 'Invalid backup name.' });
@@ -295,7 +312,7 @@ router.get('/api/backups/:name', requireAdminOrDevice, (req, res) => {
   });
 });
 
-router.delete('/api/backups/:name', requireAdminOrDevice, (req, res) => {
+router.delete('/api/backups/:name', requireServerAdminApi, (req, res) => {
   const name = String(req.params.name || '');
   if (!backup.safeName(name)) {
     return res.status(400).json({ ok: false, error: 'Invalid backup name.' });
@@ -312,7 +329,7 @@ router.delete('/api/backups/:name', requireAdminOrDevice, (req, res) => {
   res.json({ ok: true, removed: name });
 });
 
-router.post('/api/backups/:name/restore', requireAdminOrDevice, ...jsonBody('64kb'), async (req, res) => {
+router.post('/api/backups/:name/restore', requireServerAdminApi, ...jsonBody('64kb'), async (req, res) => {
   const body = req.body || {};
   const confirm = body.confirm === true;
   const apply = confirm ? (plan) => applyRestore(plan, req) : null;
@@ -328,6 +345,7 @@ router.post('/api/backups/:name/restore', requireAdminOrDevice, ...jsonBody('64k
       summary: {
         configRevision: result.applied ? result.applied.configRevision : null,
         marks: result.applied ? result.applied.marks.length : 0,
+        tools: result.applied && result.applied.tools ? result.applied.tools.count : 0,
         historyLimitations: result.applied ? result.applied.historyLimitations : [],
       },
       revision: result.applied ? result.applied.configRevision : null,
@@ -336,7 +354,7 @@ router.post('/api/backups/:name/restore', requireAdminOrDevice, ...jsonBody('64k
   res.json(result);
 });
 
-router.post('/api/backups/import', requireAdminOrDevice, ...jsonBody('5mb'), async (req, res) => {
+router.post('/api/backups/import', requireServerAdminApi, ...jsonBody('5mb'), async (req, res) => {
   const body = req.body || {};
   const bundle = body.bundle;
   const confirm = body.confirm === true;
@@ -363,7 +381,7 @@ router.post('/api/backups/import', requireAdminOrDevice, ...jsonBody('5mb'), asy
   let applied;
   try {
     applied = await applyRestore(
-      { config: bundle.config, marks: bundle.marks || {}, backup: bundle },
+      { config: bundle.config, marks: bundle.marks || {}, tools: bundle.tools != null ? bundle.tools : null, backup: bundle },
       req,
     );
   } catch (err) {
@@ -381,6 +399,7 @@ router.post('/api/backups/import', requireAdminOrDevice, ...jsonBody('5mb'), asy
     summary: {
       configRevision: applied.configRevision,
       marks: applied.marks.length,
+      tools: applied.tools ? applied.tools.count : 0,
       historyLimitations: applied.historyLimitations,
       saved: saved.ok === true,
     },
@@ -394,7 +413,7 @@ router.post('/api/backups/import', requireAdminOrDevice, ...jsonBody('5mb'), asy
   });
 });
 
-router.get('/api/search', requireAdminOrDevice, (req, res) => {
+router.get('/api/search', requireServerAdminApi, (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   if (!q.trim()) {
     return res.status(400).json({ ok: false, error: 'q is required.' });
@@ -409,7 +428,7 @@ router.get('/api/search', requireAdminOrDevice, (req, res) => {
   });
 });
 
-router.get('/api/people/:email/overview', requireAdminOrDevice, (req, res) => {
+router.get('/api/people/:email/overview', requireServerAdminApi, (req, res) => {
   const email = String(req.params.email || '').toLowerCase();
   if (!registry.EMAIL_RE.test(email)) {
     return res.status(400).json({ ok: false, error: 'Invalid email.' });
@@ -470,7 +489,7 @@ router.get('/api/people/:email/overview', requireAdminOrDevice, (req, res) => {
   });
 });
 
-router.get('/api/storage', requireAdminOrDevice, (req, res) => {
+router.get('/api/storage', requireServerAdminApi, (req, res) => {
   const rows = [];
   let totalBytes = 0;
 
@@ -497,7 +516,7 @@ router.get('/api/storage', requireAdminOrDevice, (req, res) => {
   res.json({ ok: true, files: rows, totalBytes });
 });
 
-router.post('/api/registry/test/:email', requireAdminOrDevice, ...jsonBody('64kb'), async (req, res) => {
+router.post('/api/registry/test/:email', requireServerAdminApi, ...jsonBody('64kb'), async (req, res) => {
   const email = String(req.params.email || '').toLowerCase();
   if (!registry.EMAIL_RE.test(email)) {
     return res.status(400).json({ ok: false, error: 'Invalid email.' });

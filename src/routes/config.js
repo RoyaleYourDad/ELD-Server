@@ -5,7 +5,7 @@ const express = require('express');
 const store = require('../core/store');
 const history = require('../core/config-history');
 const { validateEmployee, validateTemplatesBundle } = require('../core/validate');
-const { requireDevice, requireAdminOrDevice, jsonBody } = require('../middleware/device-auth');
+const { jsonBody } = require('../middleware/access');
 const { writeHelpers, auditActor, audit, requireServerAdminApi, touch, countsOf, diffCounts } = require('../spine');
 
 const state = () => store.get();
@@ -80,7 +80,7 @@ function parseRevision(raw) {
 const router = express.Router();
 
 
-router.get('/api/config', requireDevice, (req, res) => {
+router.get('/api/config', (req, res) => {
   const c = state();
   const etag = store.etag();
   res.set('etag', etag);
@@ -114,7 +114,7 @@ router.get('/api/export', requireServerAdminApi, (req, res) => {
 });
 
 
-router.post('/api/import', requireAdminOrDevice, ...jsonBody('5mb'), (req, res) => {
+router.post('/api/import', requireServerAdminApi, ...jsonBody('5mb'), (req, res) => {
   const body = req.body;
   if (!body || typeof body !== 'object') {
     return res.status(400).json({ ok: false, error: 'Body must be a JSON object.' });
@@ -159,7 +159,7 @@ router.post('/api/import', requireAdminOrDevice, ...jsonBody('5mb'), (req, res) 
   });
 });
 
-router.post('/api/reset', requireAdminOrDevice, (req, res) => {
+router.post('/api/reset', requireServerAdminApi, (req, res) => {
   const fresh = store.reset();
   try {
     history.snapshot(fresh, { actor: auditActor(req), action: 'reset' });

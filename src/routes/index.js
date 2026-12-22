@@ -4,7 +4,6 @@
 const express = require('express');
 const crawler = require('../core/index-crawler');
 const registry = require('../core/registry-store');
-const { requireDevice } = require('../middleware/device-auth');
 const { audit, requireServerAdminApi } = require('../spine');
 const { createRateLimiter } = require('../core/rate-limit');
 
@@ -12,7 +11,7 @@ const router = express.Router();
 
 const driversIndexRateLimited = createRateLimiter({ limit: 120, windowMs: 60_000, maxKeys: 10_000 });
 
-router.get('/api/drivers-index', requireDevice, (req, res) => {
+router.get('/api/drivers-index', (req, res) => {
   const ip = req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
   if (driversIndexRateLimited(ip)) {
     return res.status(429).json({ ok: false, error: 'Too many index requests. Slow down.' });
@@ -42,7 +41,7 @@ router.get('/api/drivers-index', requireDevice, (req, res) => {
   });
 });
 
-router.get('/api/rtelogs-index/progress', requireDevice, (req, res) => {
+router.get('/api/rtelogs-index/progress', (req, res) => {
   res.set('cache-control', 'no-store');
   res.json(crawler.progressPayload());
 });

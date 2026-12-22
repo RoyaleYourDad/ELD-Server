@@ -6,11 +6,9 @@ const bus = require('../core/events');
 const store = require('../core/store');
 const marks = require('../core/marks-store');
 const registry = require('../core/registry-store');
-const activity = require('../core/device-activity');
-const deviceStore = require('../core/device-store');
 const metrics = require('../core/metrics');
 const { createRateLimiter } = require('../core/rate-limit');
-const { requireDeviceOrLegacy, jsonBody } = require('../middleware/device-auth');
+const { jsonBody } = require('../middleware/access');
 const { clientIp, auditActor, audit, isAdminAuthed, requireServerAdminApi } = require('../spine');
 
 const state = () => store.get();
@@ -36,34 +34,6 @@ function lrSourceOf(req) {
 }
 
 function bindingOf(req) {
-  if (req.device) {
-    const email = lrEmailOf(req);
-    if (!email) {
-      return {
-        error: {
-          status: 400,
-          code: 'IDENTITY_REQUIRED',
-          message: 'Signed marks requests must carry the signed-in portal account in x-lr-email.',
-        },
-      };
-    }
-    const source = lrSourceOf(req);
-    const device = deviceStore.getDevice(req.device.deviceId);
-    const reported = device && device.identities && device.identities[source];
-    if (!reported || String(reported.email || '').trim().toLowerCase() !== email) {
-      return {
-        error: {
-          status: 403,
-          code: 'IDENTITY_MISMATCH',
-          message: `This device is signed in as ${
-            (reported && reported.email) || 'no known account'
-          } on ${source}; it may not access ${email}'s marks. The signed-in account is vouched automatically - retry.`,
-        },
-      };
-    }
-    return { email };
-  }
-
   if (isAdminAuthed(req)) {
     const email = validEmail(req.query && req.query.as);
     if (!email) {
@@ -143,7 +113,7 @@ function markItemKeys(marksObj) {
 const router = express.Router();
 
 
-router.get('/api/lr/marks', requireDeviceOrLegacy, (req, res) => {
+router.get('/api/lr/marks', (req, res) => {
   const ip = req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
   if (marksRateLimited(ip)) {
     return res.status(429).json({ ok: false, error: 'Too many marks requests. Slow down.' });
@@ -181,7 +151,7 @@ router.get('/api/lr/marks', requireDeviceOrLegacy, (req, res) => {
   });
 });
 
-router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res) => {
+router.put('/api/lr/marks', ...jsonBody('2mb'), (req, res) => {
   const ip = req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
   if (marksRateLimited(ip)) {
     return res.status(429).json({ ok: false, error: 'Too many marks requests. Slow down.' });
@@ -245,15 +215,6 @@ router.put('/api/lr/marks', requireDeviceOrLegacy, ...jsonBody('2mb'), (req, res
 
   res.json({ ok: true, revision: result.revision, updatedAt: result.updatedAt });
   audit(req, { action: 'marks.push', target: email, summary: { markCount: result.markCount }, revision: result.revision });
-  if (req.device) {
-    activity.append({
-      deviceId: req.device.deviceId,
-      kind: 'marks',
-      portal: source,
-      email,
-      detail: { markCount: result.markCount, revision: result.revision },
-    });
-  }
   try {
     bus.emit('marks.pushed', { email, revision: result.revision, markCount: result.markCount, delta });
   } catch {}

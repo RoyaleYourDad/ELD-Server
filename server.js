@@ -35,14 +35,15 @@ app.use(metrics.middleware());
 app.use(bus.middleware());
 
 // Any Host header is accepted. The server may be reached through any custom
-// DNS name, proxy or port; access control lives on the admin password and
-// device enrollment, not on the URL it was reached through.
+// DNS name, proxy or port; access control lives on the admin password, not on
+// the URL it was reached through. Reads (config, tools source, marks by
+// e-mail) are public so the extension vessel can load them; every write is
+// admin-gated.
 const PUBLIC_JSON_PATHS = new Set([
   '/api/admin/setup',
   '/api/admin/login',
   '/api/admin/extension-token',
   '/api/admin/logout',
-  '/api/enroll/start',
 ]);
 
 function isPublicJsonRequest(req) {
@@ -80,10 +81,8 @@ app.use((req, res, next) => {
 });
 
 
-app.use(require('./src/routes/enroll'));
-app.use(require('./src/routes/device-session'));
-app.use(require('./src/routes/device-history'));
 app.use(require('./src/routes/admin'));
+app.use(require('./src/routes/tools'));
 app.use(require('./src/routes/employees'));
 app.use(require('./src/routes/content'));
 app.use(require('./src/routes/config'));
@@ -135,17 +134,6 @@ app.use((err, req, res, next) => {
 
 
 function start() {
-  if (process.env.ELD_ALLOW_LEGACY_CLIENTS === '1') {
-    console.warn(
-      '[server] WARNING: ELD_ALLOW_LEGACY_CLIENTS=1 — unsigned marks requests are accepted for migration. Turn this off once every device is enrolled.'
-    );
-  }
-  if (process.env.ELD_REQUIRE_DEVICE === '0' && process.env.NODE_ENV !== 'production') {
-    console.warn(
-      '[server] WARNING: ELD_REQUIRE_DEVICE=0 — non-production servers accept unsigned requests where device signatures are optional.'
-    );
-  }
-
   const TLS_CERT = process.env.ELD_TLS_CERT || '';
   const TLS_KEY = process.env.ELD_TLS_KEY || '';
   const useTls = Boolean(TLS_CERT && TLS_KEY);
@@ -166,7 +154,7 @@ function start() {
     server = require('http').createServer(app);
   }
 
-  server.listen(PORT, HOST, () => {
+  const onListening = () => {
     const c = store.get();
     console.log('');
     console.log('  ELD Tools Hub — config server');
@@ -208,7 +196,19 @@ function start() {
     });
 
     jobs.start();
+  };
+
+  // "0.0.0.0" listens on IPv4 only. Chrome resolves "localhost" to IPv6 ::1
+  // first, so bind dual-stack "::" to serve both localhost and LAN clients.
+  const primaryHost = HOST === '0.0.0.0' ? '::' : HOST;
+  server.once('error', (err) => {
+    if (primaryHost !== HOST && ['EAFNOSUPPORT', 'EADDRNOTAVAIL', 'EINVAL'].includes(err.code)) {
+      server.listen(PORT, HOST, onListening);
+      return;
+    }
+    throw err;
   });
+  server.listen(PORT, primaryHost, onListening);
 }
 
 if (require.main === module) {

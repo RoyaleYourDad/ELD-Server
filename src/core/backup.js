@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const store = require('./store');
 const marks = require('./marks-store');
 const audit = require('./audit-store');
+const toolsStore = require('./tools-store');
 
 const { DATA_DIR } = require('./paths');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
@@ -68,12 +69,20 @@ function create() {
       auditCount = stats.total;
     } catch {}
 
+    let tools = null;
+    try {
+      tools = toolsStore.get();
+    } catch {
+      tools = null;
+    }
+
     const payload = {
       at,
       app: APP,
-      version: '0.2.0',
+      version: '0.3.0',
       config,
       marks: perEmailMarks(),
+      tools,
       indexMeta: (idx && idx.meta) || null,
       auditCount,
       tokensExcluded: true,
@@ -191,10 +200,31 @@ function validate(backup) {
       }
     }
   }
+  let toolCount = 0;
+  if (backup.tools != null) {
+    const list = Array.isArray(backup.tools)
+      ? backup.tools
+      : backup.tools && typeof backup.tools === 'object' && Array.isArray(backup.tools.tools)
+        ? backup.tools.tools
+        : null;
+    if (!list) {
+      errors.push('tools must be an object with a tools array.');
+    } else {
+      toolCount = list.length;
+      for (const raw of list) {
+        const check = toolsStore.validateTool(raw, { existing: raw });
+        if (!check.ok) {
+          errors.push(`tools${raw && raw.id ? `["${raw.id}"]` : ''}: ${check.error}`);
+          break;
+        }
+      }
+    }
+  }
   const summary = {
     at: typeof backup.at === 'string' ? backup.at : null,
     employees: backup.config && Array.isArray(backup.config.employees) ? backup.config.employees.length : null,
     marksBuckets: backup.marks && typeof backup.marks === 'object' ? Object.keys(backup.marks).length : 0,
+    tools: backup.tools != null ? toolCount : null,
     auditCount: Number.isFinite(backup.auditCount) ? backup.auditCount : null,
     tokensExcluded: backup.tokensExcluded === true,
   };
@@ -244,6 +274,7 @@ async function restore(name, { confirm = false, apply = null } = {}) {
       ? [
           'replace config (bumps revision via store.save)',
           'restore marks buckets per email',
+          ...(read.backup.tools != null ? ['replace the tool catalog and all tool source files'] : []),
         ]
       : [],
   };
@@ -264,6 +295,7 @@ async function restore(name, { confirm = false, apply = null } = {}) {
     const applied = await apply({
       config: read.backup.config,
       marks: read.backup.marks || {},
+      tools: read.backup.tools != null ? read.backup.tools : null,
       backup: read.backup,
     });
     return {

@@ -19,7 +19,7 @@ const NAV = [
   { route: 'people', label: 'People', segment: 'directory', icon: 'people' },
   { route: 'content', label: 'Content', segment: 'templates', icon: 'content' },
   { route: 'index', label: 'Index', segment: null, icon: 'index' },
-  { route: 'history', label: 'History', segment: null, icon: 'history' },
+  { route: 'tools', label: 'Tools', segment: null, icon: 'content' },
   { route: 'log', label: 'Log', segment: 'admin', icon: 'log' },
   { route: 'system', label: 'System', segment: 'backups', icon: 'system' },
 ];
@@ -671,18 +671,6 @@ function buildApp() {
   });
   banner.append(retry);
 
-  const legacyBanner = h('div', 'banner banner--warning');
-  legacyBanner.hidden = true;
-  legacyBanner.setAttribute('role', 'status');
-  legacyBanner.append(h('span', 'banner-text', ''));
-  const legacyDismiss = h('button', 'banner-retry', 'Dismiss');
-  legacyDismiss.type = 'button';
-  legacyDismiss.addEventListener('click', () => {
-    dismissLegacyBanner();
-    legacyBanner.hidden = true;
-  });
-  legacyBanner.append(legacyDismiss);
-
   const content = h('main', 'content');
   content.id = 'main';
   content.tabIndex = -1;
@@ -694,62 +682,11 @@ function buildApp() {
   backdrop.hidden = true;
   backdrop.addEventListener('click', closeNav);
 
-  mainCol.append(topbar, strip, banner, legacyBanner, content);
+  mainCol.append(topbar, strip, banner, content);
   shell.append(skip, sidebar, mainCol, backdrop);
   return shell;
 }
 
-
-const LEGACY_DISMISS_KEY = 'banner.legacyUnsigned.dismissed';
-
-function legacyDismissed() {
-  try {
-    return sessionStorage.getItem(LEGACY_DISMISS_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function dismissLegacyBanner() {
-  try {
-    sessionStorage.setItem(LEGACY_DISMISS_KEY, '1');
-  } catch {
-  }
-}
-
-async function loadLegacyBanner() {
-  if (!appEl) return;
-  const node = appEl.querySelector('.banner--warning');
-  if (!node) return;
-  if (legacyDismissed()) {
-    node.hidden = true;
-    return;
-  }
-  let info = null;
-  try {
-    info = await api.meta.info();
-  } catch {
-    node.hidden = true;
-    return;
-  }
-  if (!info || typeof info !== 'object') {
-    node.hidden = true;
-    return;
-  }
-  const legacy = info.legacyClients === true
-    || info.allowLegacyClients === true
-    || info.unsignedClients === true;
-  if (!legacy) {
-    node.hidden = true;
-    return;
-  }
-  const text = node.querySelector('.banner-text');
-  if (text) {
-    text.textContent = 'Legacy unsigned mode is on (ELD_ALLOW_LEGACY_CLIENTS=1). '
-      + 'Sensitive requests that are not device-signed are still accepted, so approving devices is not yet protecting data.';
-  }
-  node.hidden = false;
-}
 
 function mountApp() {
   appEl = buildApp();
@@ -765,7 +702,6 @@ function mountApp() {
   renderBanner();
   renderRoute();
   hydrateSession();
-  loadLegacyBanner();
 
   if (store && typeof store.subscribe === 'function') {
     try {

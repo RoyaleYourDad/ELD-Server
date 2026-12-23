@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { DATA_DIR } = require('./paths');
+const recoveries = require('./recoveries');
 const REGISTRY_FILE = path.join(DATA_DIR, 'token-registry.json');
 
 const MAX_BUCKETS = 100;
@@ -59,6 +60,7 @@ function load() {
     try {
       fs.renameSync(REGISTRY_FILE, backup);
       console.error(`[registry] token-registry.json was unreadable (${e.message}); moved to ${path.basename(backup)}`);
+      recoveries.record({ file: 'token-registry.json', reason: e.message });
     } catch {}
     cache = emptyRegistry();
   }

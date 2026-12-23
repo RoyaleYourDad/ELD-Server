@@ -220,10 +220,20 @@ function validate(backup) {
       }
     }
   }
+  let skippedMarksKeys = 0;
+  if (backup.marks && typeof backup.marks === 'object' && !Array.isArray(backup.marks)) {
+    const idRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    for (const key of Object.keys(backup.marks)) {
+      const raw = String(key || '').trim().toLowerCase();
+      const email = raw.startsWith('zms:') ? raw.slice(4) : raw;
+      if (!raw || raw.length > 260 || email.length > 254 || !idRe.test(email)) skippedMarksKeys += 1;
+    }
+  }
   const summary = {
     at: typeof backup.at === 'string' ? backup.at : null,
     employees: backup.config && Array.isArray(backup.config.employees) ? backup.config.employees.length : null,
     marksBuckets: backup.marks && typeof backup.marks === 'object' ? Object.keys(backup.marks).length : 0,
+    skippedMarksKeys,
     tools: backup.tools != null ? toolCount : null,
     auditCount: Number.isFinite(backup.auditCount) ? backup.auditCount : null,
     tokensExcluded: backup.tokensExcluded === true,

@@ -452,6 +452,10 @@
   margin-right: auto;
 }
 
+.shell[data-route="tools"] .view {
+  max-width: none;
+}
+
 .page-missing {
   display: flex;
   flex-direction: column;
@@ -857,4 +861,101 @@
   .auth {
     padding: var(--sp-4);
   }
+}
+
+/* Density toggle (topbar) */
+.density-toggle {
+  flex: 0 0 auto;
+  height: var(--h-control);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-control);
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.density-toggle:hover {
+  background: var(--c-hover);
+  color: var(--c-text-1);
+}
+
+.density-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+/* Command palette (Ctrl+K) */
+.cmdk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: min(560px, 80vw);
+}
+
+.cmdk-input {
+  width: 100%;
+  font-size: var(--fs-3);
+}
+
+.cmdk-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow-y: auto;
+  border: var(--bw) solid var(--c-border);
+  border-radius: var(--r-control);
+  background: var(--c-canvas);
+}
+
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: var(--bw) solid var(--c-border);
+  font-size: var(--fs-2);
+  color: var(--c-text-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cmdk-item:last-child { border-bottom: 0; }
+.cmdk-item:hover, .cmdk-item.is-active { background: var(--c-selected); }
+
+.cmdk-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmdk-hint {
+  flex: 0 0 auto;
+  font-size: var(--fs-1);
+  color: var(--c-text-3);
+}
+
+.cmdk-empty {
+  padding: var(--sp-3);
+  font-size: var(--fs-2);
+  color: var(--c-text-2);
+}
+
+/* Recovery banner uses the existing warning banner style. */
+.banner--recovery {
+  background: var(--c-warning-bg);
+  border-bottom-color: var(--c-warning);
+}
+
+.auth-banner {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--bw) solid var(--c-danger);
+  border-radius: var(--r-control);
+  background: var(--c-danger-bg);
+  color: var(--c-danger);
+  font-size: var(--fs-2);
+  overflow-wrap: anywhere;
 }

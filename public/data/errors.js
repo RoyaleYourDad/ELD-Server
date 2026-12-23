@@ -6,11 +6,7 @@
 /** HTTP status -> behaviour kind. */
 export const STATUS_KIND = Object.freeze({
   401: 'auth',
-  403: 'forbidden',
   404: 'notfound',
-  409: 'conflict',
-  413: 'tooLarge',
-  429: 'rateLimited',
   503: 'unavailable',
 });
 

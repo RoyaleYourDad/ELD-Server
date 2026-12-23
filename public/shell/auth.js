@@ -210,7 +210,7 @@ export function renderSetup({ onAuthed, onNeedsSetup } = {}) {
 }
 
 
-export function renderLogin({ onAuthed, onNeedsSetup, lockoutUntil } = {}) {
+export function renderLogin({ onAuthed, onNeedsSetup, lockoutUntil, banner } = {}) {
   const password = passwordInput('login-password');
   const label = labelInput('login-label');
   const ctx = card({
@@ -219,6 +219,12 @@ export function renderLogin({ onAuthed, onNeedsSetup, lockoutUntil } = {}) {
     submitLabel: 'Sign in',
     footnote: 'Admin console for this machine.',
   });
+  if (banner) {
+    const note = el('p', 'auth-banner', String(banner));
+    note.setAttribute('role', 'alert');
+    const box = ctx.root.querySelector('.auth-card');
+    if (box) box.insertBefore(note, ctx.form);
+  }
 
   let stopLockout = null;
   const lock = (until) => {
@@ -270,10 +276,10 @@ export function renderLogin({ onAuthed, onNeedsSetup, lockoutUntil } = {}) {
   return ctx.root;
 }
 
-export function renderAuth({ mode, onAuthed, onNeedsSetup, lockoutUntil } = {}) {
+export function renderAuth({ mode, onAuthed, onNeedsSetup, lockoutUntil, banner } = {}) {
   return mode === 'setup'
     ? renderSetup({ onAuthed, onNeedsSetup })
-    : renderLogin({ onAuthed, onNeedsSetup, lockoutUntil });
+    : renderLogin({ onAuthed, onNeedsSetup, lockoutUntil, banner });
 }
 
 

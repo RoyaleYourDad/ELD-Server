@@ -56,6 +56,24 @@ async function probeToken(token) {
   }
 }
 
+// Rejected handoffs are audited at most once per minute per email.
+const rejectedAuditAt = new Map();
+const REJECTED_AUDIT_WINDOW_MS = 60_000;
+function auditRejectedHandoff(req, email, reason, outcome = 'rejected') {
+  const key = String(email || '').toLowerCase() || '-';
+  const now = Date.now();
+  if (now - (rejectedAuditAt.get(key) || 0) < REJECTED_AUDIT_WINDOW_MS) return;
+  rejectedAuditAt.set(key, now);
+  try {
+    audit(req, {
+      action: 'registry.handoff',
+      target: email || null,
+      outcome,
+      summary: { reason },
+    });
+  } catch {}
+}
+
 const handoffRateLimited = createRateLimiter({
   limit: 30,
   windowMs: 60_000,
@@ -99,6 +117,7 @@ router.post('/api/registry/handoff', ...jsonBody('64kb'), async (req, res) => {
   }
 
   if (!isConfiguredEmployee(email)) {
+    auditRejectedHandoff(req, email, 'unknown-employee');
     return res.status(404).json({ ok: false, error: 'Unknown employee email.' });
   }
 
@@ -119,6 +138,7 @@ router.post('/api/registry/handoff', ...jsonBody('64kb'), async (req, res) => {
       return res.status(502).json({ ok: false, error: 'Token verification unavailable.' });
     }
     if (!probe.ok) {
+      auditRejectedHandoff(req, email, 'token-rejected');
       return res.status(400).json({ ok: false, error: 'token rejected' });
     }
   }

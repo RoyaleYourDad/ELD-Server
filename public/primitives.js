@@ -300,23 +300,32 @@ export function field({ label, input: control, hint, error, required = false, id
 
   wrap.setError = (message) => {
     const existing = wrap.querySelector('.ui-field-error');
+    const prevId = existing ? existing.id : null;
     if (existing) existing.remove();
     if (!message) {
       if (control) {
         control.classList.remove('ui-input--invalid');
         control.removeAttribute('aria-invalid');
+        const ids = (control.getAttribute('aria-describedby') || '')
+          .split(/\s+/)
+          .filter((id) => id && id !== prevId && id !== errorId);
+        if (ids.length) control.setAttribute('aria-describedby', ids.join(' '));
+        else control.removeAttribute('aria-describedby');
       }
       return;
     }
-    const msgId = nextId('ui-error');
+    const msgId = prevId || errorId || nextId('ui-error');
     const node = el('div', { class: 'ui-field-error', id: msgId, attrs: { role: 'alert' }, text: String(message) });
     wrap.appendChild(node);
     if (control) {
       control.classList.add('ui-input--invalid');
       control.setAttribute('aria-invalid', 'true');
-      const ids = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+      const ids = (control.getAttribute('aria-describedby') || '')
+        .split(/\s+/)
+        .filter((id) => id && id !== msgId && id !== prevId && id !== errorId);
+      if (hintId) ids.unshift(hintId);
       ids.push(msgId);
-      control.setAttribute('aria-describedby', ids.join(' '));
+      control.setAttribute('aria-describedby', Array.from(new Set(ids)).join(' '));
     }
   };
   wrap.control = control;
@@ -1675,6 +1684,8 @@ export function createDrawer({
   function onKeydown(event) {
     if (event.key !== 'Escape') return;
     if (state.busy || !closeOnEsc) return;
+    // Only the topmost overlay handles Esc.
+    if (overlayStack.length && overlayStack[overlayStack.length - 1] !== overlay) return;
     event.stopPropagation();
     requestClose('esc');
   }
@@ -1851,6 +1862,8 @@ export function createModal({
 
   function onKey(event) {
     if (event.key === 'Escape' && !state.blocking) {
+      // Only the topmost overlay handles Esc.
+      if (overlayStack.length && overlayStack[overlayStack.length - 1] !== overlay) return;
       event.stopPropagation();
       cancel();
       return;
@@ -2357,6 +2370,8 @@ function ensureStack() {
     toastEscBound = true;
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
+      // An open modal/drawer owns Esc. Do not consume the event here.
+      if (overlayStack.length > 0) return;
       const last = activeToasts[activeToasts.length - 1];
       if (last) {
         event.stopPropagation();

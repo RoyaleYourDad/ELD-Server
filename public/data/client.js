@@ -114,7 +114,14 @@ export async function request(path, opts = {}) {
     keepalive = false,
     etag,
     query,
+    timeoutMs,
   } = opts;
+
+  const defaultTimeout = path.startsWith('/backups') ? 60000 : 8000;
+  const timeout = Number.isFinite(timeoutMs) ? timeoutMs : defaultTimeout;
+  const effectiveSignal = signal || (typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+    ? AbortSignal.timeout(timeout)
+    : undefined);
 
   const finalHeaders = { Accept: 'application/json', ...headers };
   let payload;
@@ -142,7 +149,7 @@ export async function request(path, opts = {}) {
       headers: finalHeaders,
       body: payload,
       credentials: 'same-origin',
-      signal,
+      signal: effectiveSignal,
       keepalive,
     });
   } catch (cause) {
@@ -168,7 +175,10 @@ export async function request(path, opts = {}) {
   if (!res.ok) {
     // Central 401 handling: an expired/revoked session must return the UI to
     // the login screen instead of leaving stale data with inline errors.
-    if (res.status === 401) notifyAuthFailure();
+    // Auth endpoints (login, setup, verify...) return 401 normally; only
+    // non-auth endpoints signal that the current session died.
+    const isAuthEndpoint = path.startsWith('/admin/');
+    if (res.status === 401 && !isAuthEndpoint) notifyAuthFailure();
     throw normalizeError(res, parsed);
   }
   if (parsed && typeof parsed === 'object' && parsed.ok === false) {

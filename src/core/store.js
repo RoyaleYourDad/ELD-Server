@@ -5,7 +5,20 @@ const fs = require('fs');
 const path = require('path');
 
 const { DATA_DIR } = require('./paths');
+const recoveries = require('./recoveries');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+
+function writeAtomic(file, text) {
+  const tmp = `${file}.tmp`;
+  const fd = fs.openSync(tmp, 'w');
+  try {
+    fs.writeSync(fd, text, null, 'utf8');
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, file);
+}
 
 function emptyConfig() {
   return {
@@ -46,6 +59,7 @@ function load() {
     try {
       fs.renameSync(CONFIG_FILE, backup);
       console.error(`[store] config.json was unreadable (${e.message}); moved to ${path.basename(backup)}`);
+      recoveries.record({ file: 'config.json', reason: e.message });
     } catch {}
     cache = emptyConfig();
     return cache;
@@ -97,9 +111,7 @@ function save(config) {
   next.revision = (load().revision || 0) + 1;
   next.updatedAt = new Date().toISOString();
 
-  const tmp = `${CONFIG_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
-  fs.renameSync(tmp, CONFIG_FILE);
+  writeAtomic(CONFIG_FILE, JSON.stringify(next, null, 2));
 
   cache = next;
   return next;
@@ -119,9 +131,7 @@ function reset() {
   const fresh = emptyConfig();
   fresh.revision = (load().revision || 0) + 1;
   fresh.updatedAt = new Date().toISOString();
-  const tmp = `${CONFIG_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(fresh, null, 2), 'utf8');
-  fs.renameSync(tmp, CONFIG_FILE);
+  writeAtomic(CONFIG_FILE, JSON.stringify(fresh, null, 2));
   cache = fresh;
   return fresh;
 }

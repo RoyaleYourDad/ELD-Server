@@ -333,3 +333,7 @@ button.ix-star:disabled {
     flex: 1 1 auto;
   }
 }
+
+.ix-dd.is-mono {
+  font-family: var(--font-mono);
+}

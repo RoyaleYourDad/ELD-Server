@@ -5,7 +5,8 @@ const express = require('express');
 const bus = require('../core/events');
 const store = require('../core/store');
 const auditStore = require('../core/audit-store');
-const { requireServerAdminApi } = require('../spine');
+const recoveries = require('../core/recoveries');
+const { adminStore, clientIp, userAgentOf, requireServerAdminApi } = require('../spine');
 
 const SERVER_VERSION = require('../../package.json').version;
 const SSE_HEARTBEAT_MS = 15_000;
@@ -29,6 +30,7 @@ router.get('/api/health', (req, res) => {
     revision: c.revision,
     updatedAt: c.updatedAt,
     counts: countsOf(c),
+    recoveries: recoveries.list(),
     serverTime: new Date().toISOString(),
   });
 });
@@ -67,7 +69,20 @@ router.get('/api/events', requireServerAdminApi, (req, res) => {
   res.write('retry: 3000\n\n');
   res.write(`event: hello\ndata: ${JSON.stringify({ at: new Date().toISOString(), subscribers: bus.subscriberCount() })}\n\n`);
 
+  let beats = 0;
   const heartbeat = setInterval(() => {
+    beats += 1;
+    // Re-check the session every 60s (every 4th 15s beat) so revoked sessions
+    // stop receiving events within a minute.
+    if (beats % 4 === 0) {
+      const token = req.adminToken;
+      const meta = { ip: clientIp(req), userAgent: userAgentOf(req) };
+      if (!token || !adminStore.isValidToken(token, meta)) {
+        try { res.end(); } catch {}
+        cleanup();
+        return;
+      }
+    }
     try {
       res.write(': ping\n\n');
     } catch {

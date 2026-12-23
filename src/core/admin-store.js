@@ -50,7 +50,14 @@ function emptyAdmin() {
     lockouts: {},
     legacyLockoutUntil: null,
     tokens: [],
+    tokenHashing: 2,
   };
+}
+
+let setupInFlight = false;
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
 }
 
 function normalizeLabel(value) {
@@ -68,7 +75,7 @@ function seenMs(entry) {
 }
 
 function normalizeToken(t) {
-  const token = String(t.token);
+  const token = String(t.token).slice(0, 128);
   const createdAt = typeof t.createdAt === 'string' ? t.createdAt : null;
   const lastSeenAt =
     typeof t.lastSeenAt === 'string' ? t.lastSeenAt : createdAt;
@@ -99,6 +106,18 @@ function normalizeLockouts(input) {
 function normalize(input) {
   const base = emptyAdmin();
   if (!input || typeof input !== 'object') return base;
+  const alreadyHashed = input.tokenHashing === 2;
+  const tokens = Array.isArray(input.tokens)
+    ? input.tokens
+        .filter((t) => t && typeof t.token === 'string')
+        .map((t) => {
+          const entry = normalizeToken(t);
+          // One-time migration: old files stored 64-hex plaintext tokens.
+          if (!alreadyHashed && /^[0-9a-f]{64}$/i.test(entry.token)) entry.token = hashToken(entry.token);
+          return entry;
+        })
+        .slice(-MAX_TOKENS)
+    : [];
   return {
     saltHex: typeof input.saltHex === 'string' ? input.saltHex : null,
     hashHex: typeof input.hashHex === 'string' ? input.hashHex : null,
@@ -107,12 +126,8 @@ function normalize(input) {
     failureCount: Number.isFinite(input.failureCount) && input.failureCount > 0 ? input.failureCount : 0,
     lockouts: normalizeLockouts(input.lockouts),
     legacyLockoutUntil: Number.isFinite(input.lockoutUntil) ? input.lockoutUntil : null,
-    tokens: Array.isArray(input.tokens)
-      ? input.tokens
-          .filter((t) => t && typeof t.token === 'string')
-          .map(normalizeToken)
-          .slice(-MAX_TOKENS)
-      : [],
+    tokens,
+    tokenHashing: 2,
   };
 }
 
@@ -155,7 +170,7 @@ function corruptError() {
 function save(next) {
   if (corrupt) throw new Error(CORRUPT_ERROR);
   ensureDataDir();
-  const record = { ...next, lockouts: serializeIpState(), legacyLockoutUntil: next.legacyLockoutUntil || null };
+  const record = { ...next, lockouts: serializeIpState(), legacyLockoutUntil: next.legacyLockoutUntil || null, tokenHashing: 2 };
   const tmp = `${ADMIN_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(record, null, 2), 'utf8');
   fs.renameSync(tmp, ADMIN_FILE);
@@ -197,11 +212,15 @@ function metaOf(meta) {
 
 function newSessionToken(meta) {
   const now = new Date().toISOString();
+  const plain = crypto.randomBytes(32).toString('hex');
   return {
-    token: crypto.randomBytes(32).toString('hex'),
-    createdAt: now,
-    lastSeenAt: now,
-    ...metaOf(meta),
+    plain,
+    entry: {
+      token: hashToken(plain),
+      createdAt: now,
+      lastSeenAt: now,
+      ...metaOf(meta),
+    },
   };
 }
 
@@ -329,6 +348,9 @@ function setPassword(password) {
   if (isCorrupt()) {
     return { ok: false, error: corruptError() };
   }
+  if (setupInFlight) {
+    return { ok: false, conflict: true, error: 'Setup is already in progress.' };
+  }
   if (hasPassword()) {
     return { ok: false, error: 'A password is already set. Setup is closed.' };
   }
@@ -336,19 +358,27 @@ function setPassword(password) {
   if (pw.length < MIN_PASSWORD_LENGTH) {
     return { ok: false, error: `Use at least ${MIN_PASSWORD_LENGTH} characters.` };
   }
+  setupInFlight = true;
   const salt = crypto.randomBytes(16);
-  return hashPassword(pw, salt.toString('hex'), PBKDF2_ITERATIONS).then((hashHex) => {
-    if (!hashHex) return { ok: false, error: 'Password hashing failed on this server.' };
-    const record = {
-      ...emptyAdmin(),
-      saltHex: salt.toString('hex'),
-      hashHex,
-      iterations: PBKDF2_ITERATIONS,
-      createdAt: new Date().toISOString(),
-    };
-    save(record);
-    return { ok: true };
-  });
+  return hashPassword(pw, salt.toString('hex'), PBKDF2_ITERATIONS)
+    .then((hashHex) => {
+      if (!hashHex) return { ok: false, error: 'Password hashing failed on this server.' };
+      if (hasPassword()) {
+        return { ok: false, conflict: true, error: 'A password is already set. Setup is closed.' };
+      }
+      const record = {
+        ...emptyAdmin(),
+        saltHex: salt.toString('hex'),
+        hashHex,
+        iterations: PBKDF2_ITERATIONS,
+        createdAt: new Date().toISOString(),
+      };
+      save(record);
+      return { ok: true };
+    })
+    .finally(() => {
+      setupInFlight = false;
+    });
 }
 
 async function changePassword(currentPassword, newPassword, meta) {
@@ -376,7 +406,6 @@ async function changePassword(currentPassword, newPassword, meta) {
   const pw = String(newPassword == null ? '' : newPassword);
   if (pw.length < MIN_PASSWORD_LENGTH) {
     resetFailures(ip);
-    save({ ...a });
     return { ok: false, error: `Use at least ${MIN_PASSWORD_LENGTH} characters.` };
   }
 
@@ -392,8 +421,8 @@ async function changePassword(currentPassword, newPassword, meta) {
     createdAt: new Date().toISOString(),
   };
   const session = newSessionToken(meta);
-  save({ ...record, tokens: [session] });
-  return { ok: true, token: session.token };
+  save({ ...record, tokens: [session.entry] });
+  return { ok: true, token: session.plain };
 }
 
 function invalidateAllTokens() {
@@ -423,12 +452,14 @@ async function verifyPassword(password, meta) {
   }
 
   const candidate = await hashPassword(password, a.saltHex, a.iterations);
-  if (candidate && safeEqual(candidate, a.hashHex)) {
+  // Re-read after the await so concurrent logins do not drop each other's tokens.
+  const fresh = load();
+  if (candidate && fresh.hashHex && safeEqual(candidate, fresh.hashHex)) {
     resetFailures(ip);
     const session = newSessionToken(meta);
-    const tokens = evictIfNeeded([...a.tokens, session], session.token);
-    save({ ...a, failureCount: 0, tokens });
-    return { ok: true, token: session.token };
+    const tokens = evictIfNeeded([...fresh.tokens, session.entry], session.entry.token);
+    save({ ...fresh, failureCount: 0, tokens });
+    return { ok: true, token: session.plain };
   }
 
   const attemptsLeft = recordFailure(ip);
@@ -441,7 +472,8 @@ async function verifyPassword(password, meta) {
 function dropToken(token) {
   if (!token || typeof token !== 'string') return false;
   const a = load();
-  const tokens = a.tokens.filter((t) => t.token !== token);
+  const hash = hashToken(token);
+  const tokens = a.tokens.filter((t) => t.token !== hash);
   if (tokens.length === a.tokens.length) return false;
   persistedLastSeen.delete(token);
   save({ ...a, tokens });
@@ -451,14 +483,16 @@ function dropToken(token) {
 function isKnownToken(token) {
   if (!token || typeof token !== 'string') return false;
   const a = load();
-  return a.tokens.some((t) => t.token === token);
+  const hash = hashToken(token);
+  return a.tokens.some((t) => t.token === hash);
 }
 
 function isValidToken(token, meta) {
   if (!token || typeof token !== 'string') return false;
   if (isCorrupt()) return false;
   const a = load();
-  const entry = a.tokens.find((t) => t.token === token);
+  const hash = hashToken(token);
+  const entry = a.tokens.find((t) => t.token === hash);
   if (!entry) return false;
 
   const now = Date.now();
@@ -467,7 +501,7 @@ function isValidToken(token, meta) {
   const absoluteExpired = createdMs > 0 && now - createdMs > SESSION_ABSOLUTE_MS;
   if (absoluteExpired || idleMs > SESSION_IDLE_MS) {
     persistedLastSeen.delete(token);
-    const tokens = a.tokens.filter((t) => t.token !== token);
+    const tokens = a.tokens.filter((t) => t.token !== hash);
     try {
       save({ ...a, tokens });
     } catch {}
@@ -494,7 +528,7 @@ function isValidToken(token, meta) {
 
 function listSessions(currentToken) {
   const a = load();
-  const current = typeof currentToken === 'string' ? currentToken : null;
+  const current = typeof currentToken === 'string' ? hashToken(currentToken) : null;
   return a.tokens.map((t) => ({
     id: shortId(t.token),
     label: t.label || null,
@@ -514,8 +548,7 @@ function revokeSession(id, currentToken) {
   if (!matches.length) return { ok: false, code: 'not_found' };
   if (matches.length > 1) return { ok: false, code: 'ambiguous' };
   const target = matches[0];
-  if (currentToken && target.token === currentToken) return { ok: false, code: 'self' };
-  persistedLastSeen.delete(target.token);
+  if (currentToken && target.token === hashToken(currentToken)) return { ok: false, code: 'self' };
   save({ ...a, tokens: a.tokens.filter((t) => t.token !== target.token) });
   return { ok: true, removed: shortId(target.token) };
 }
@@ -551,4 +584,5 @@ module.exports = {
   revokeSession,
   shortId,
   isKnownToken,
+  hashToken,
 };

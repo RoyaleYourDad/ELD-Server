@@ -79,34 +79,17 @@ function viewKey(name, params) {
 
 function segmentBar(active) {
   const bar = el('div', {
-    class: 'ui-toolbar',
+    class: 'sys-segments ui-toolbar',
     attrs: { role: 'tablist', 'aria-label': 'System segments' },
-    style: {
-      gap: 'var(--sp-4)',
-      borderBottom: 'var(--bw) solid var(--c-border)',
-      marginBottom: 'var(--sp-3)',
-      minHeight: 'var(--h-segment)',
-      alignItems: 'flex-end',
-    },
   });
   for (const seg of SEGMENTS) {
     const isActive = seg.id === active;
     bar.appendChild(el('button', {
       type: 'button',
+      class: 'sys-segment',
       text: seg.label,
       attrs: { role: 'tab', 'aria-selected': isActive ? 'true' : 'false' },
       dataset: { segment: seg.id },
-      style: {
-        background: 'transparent',
-        border: '0',
-        padding: '0 0 var(--sp-2) 0',
-        cursor: 'pointer',
-        fontFamily: 'inherit',
-        fontSize: 'var(--fs-2)',
-        fontWeight: isActive ? 'var(--fw-medium)' : 'var(--fw-regular)',
-        color: isActive ? 'var(--c-text-1)' : 'var(--c-text-2)',
-        borderBottom: isActive ? 'var(--bw) solid var(--c-text-1)' : 'var(--bw) solid transparent',
-      },
       onClick: () => {
         location.hash = `#/system/${seg.id}`;
       },
@@ -116,103 +99,67 @@ function segmentBar(active) {
 }
 
 function sectionHeading(text) {
-  return el('div', {
-    text,
-    style: {
-      fontSize: 'var(--fs-1)',
-      fontWeight: 'var(--fw-medium)',
-      color: 'var(--c-text-2)',
-      marginBottom: 'var(--sp-2)',
-    },
-  });
+  return el('div', { class: 'sys-section-heading', text });
 }
 
 function panel(...children) {
-  return el('div', {
-    style: {
-      display: 'flex',
-      flexDirection: 'column',
-      gap: 'var(--sp-4)',
-      border: 'var(--bw) solid var(--c-border)',
-      borderRadius: 'var(--r-panel)',
-      background: 'var(--c-surface)',
-      padding: 'var(--sp-4)',
-    },
-  }, ...children);
+  return el('div', { class: 'sys-panel' }, ...children);
 }
 
 function muted(text) {
-  return el('div', { text, style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)' } });
+  return el('div', { class: 'sys-muted', text });
 }
 
 function defRow(label, valueNode) {
-  return el('div', {
-    style: {
-      display: 'grid',
-      gridTemplateColumns: 'minmax(var(--w-sidebar), var(--w-sidebar)) minmax(0, 1fr)',
-      gap: 'var(--sp-3)',
-      padding: 'var(--sp-1) 0',
-    },
-  },
-  el('div', { text: label, style: { fontSize: 'var(--fs-2)', color: 'var(--c-text-2)' } }),
-  el('div', { style: { fontSize: 'var(--fs-2)', color: 'var(--c-text-1)' } }, valueNode));
+  return el('div', { class: 'sys-health-row' },
+    el('div', { class: 'sys-health-label', text: label }),
+    el('div', { class: 'sys-health-value' }, valueNode));
 }
 
 function mono(value) {
   return el('span', {
+    class: 'sys-mono',
     text: value == null || value === '' ? EM : String(value),
-    style: { fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-2)' },
   });
 }
 
 function timeCell(value) {
   const abs = absTime(value);
   const rel = relTime(value);
-  if (abs == null) return el('span', { text: EM, style: { color: 'var(--c-text-3)' } });
-  return el('span', { text: abs, title: rel || abs, style: { fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-2)' } });
+  if (abs == null) return el('span', { class: 'sys-em', text: EM });
+  return el('span', { class: 'sys-mono', text: abs, title: rel || abs });
 }
 
 function relCell(value) {
   const rel = relTime(value);
-  if (rel == null) return el('span', { text: EM, style: { color: 'var(--c-text-3)' } });
+  if (rel == null) return el('span', { class: 'sys-em', text: EM });
   return el('span', { text: rel, title: absTime(value) || rel });
 }
 
-function disclosure(summaryLabel, onOpen) {
-  const body = el('div');
+function disclosure(summaryLabel, onOpen, options) {
+  const always = !!(options && options.always);
+  const body = el('div', { class: 'sys-disclosure-body' });
   body.hidden = true;
   let loadedOnce = false;
   const trigger = el('button', {
     type: 'button',
+    class: 'sys-disclosure-trigger',
     text: summaryLabel,
     attrs: { 'aria-expanded': 'false' },
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 'var(--sp-2)',
-      background: 'transparent',
-      border: '0',
-      padding: '0',
-      cursor: 'pointer',
-      color: 'var(--c-text-1)',
-      fontFamily: 'inherit',
-      fontSize: 'var(--fs-2)',
-      fontWeight: 'var(--fw-medium)',
-    },
   });
-  const caret = el('span', { text: '\u25b8', style: { color: 'var(--c-text-2)' } });
+  const caret = el('span', { class: 'sys-disclosure-caret', text: '\u25b8' });
   trigger.prepend(caret);
   trigger.addEventListener('click', () => {
     const open = trigger.getAttribute('aria-expanded') !== 'true';
     trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
     caret.textContent = open ? '\u25be' : '\u25b8';
     body.hidden = !open;
-    if (open && !loadedOnce) {
+    if (open && (always || !loadedOnce)) {
       loadedOnce = true;
       if (typeof onOpen === 'function') onOpen();
     }
   });
-  return { el: el('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' } }, trigger, body), body, trigger };
+  return { el: el('div', { class: 'sys-disclosure' }, trigger, body), body, trigger };
 }
 
 
@@ -253,7 +200,7 @@ export default {
       const importInput = el('input', {
         type: 'file',
         accept: 'application/json,.json',
-        style: { display: 'none' },
+        class: 'sys-hidden',
       });
       importBtn.addEventListener('click', () => importInput.click());
       importInput.addEventListener('change', () => {
@@ -261,11 +208,8 @@ export default {
         importInput.value = '';
         if (file) startBackupImport(file);
       });
-      const header = el('div', {
-        class: 'ui-page-header',
-        style: { justifyContent: 'flex-end' },
-      },
-      el('div', { class: 'ui-toolbar' }, importBtn, createBtn, importInput));
+      const header = el('div', { class: 'ui-page-header sys-actions-end' },
+        el('div', { class: 'ui-toolbar' }, importBtn, createBtn, importInput));
 
       const revisionsTable = createTable({
         caption: 'Config revisions',
@@ -312,15 +256,15 @@ export default {
       });
 
       const backupFooter = el('div', {
+        class: 'sys-muted sys-caption',
         dataset: { role: 'backup-caption' },
-        style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)', marginTop: 'var(--sp-2)' },
       });
 
       page.append(
         header,
         sectionHeading('Config revisions'),
         revisionsTable.el,
-        el('div', { style: { height: 'var(--sp-4)' } }),
+        el('div', { class: 'sys-gap' }),
         sectionHeading('Backup files'),
         backupsTable.el,
         backupFooter,
@@ -449,12 +393,12 @@ export default {
           };
           body.append(
             sectionHeading('Snapshot'),
-            el('div', { style: { fontSize: 'var(--fs-2)' } }, mono(fmtCounts(snapCounts))),
-            el('div', { style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)' } }, 'checksum ', mono(row.checksum)),
+            el('div', { class: 'sys-snap-line' }, mono(fmtCounts(snapCounts))),
+            el('div', { class: 'sys-muted' }, 'checksum ', mono(row.checksum)),
             sectionHeading('Current'),
-            el('div', { style: { fontSize: 'var(--fs-2)' } }, mono(fmtCounts(curCounts))),
+            el('div', { class: 'sys-snap-line' }, mono(fmtCounts(curCounts))),
             sectionHeading('Delta'),
-            el('div', { style: { fontSize: 'var(--fs-2)' } },
+            el('div', { class: 'sys-snap-line' },
               `employees ${delta(snapCounts.employees, curCounts.employees)} \u00b7 `
               + `templates ${delta(snapCounts.templates, curCounts.templates)} \u00b7 `
               + `buttons ${delta(snapCounts.buttons, curCounts.buttons)}`),
@@ -532,7 +476,7 @@ export default {
           el('div', {}, ...summaryRows.map(([label, value]) => defRow(label, mono(value)))),
           sectionHeading('Actions'),
         );
-        const actionList = el('ul', { style: { margin: '0', paddingLeft: 'var(--sp-4)', fontSize: 'var(--fs-2)', color: 'var(--c-text-1)' } });
+        const actionList = el('ul', { class: 'sys-action-list' });
         for (const line of Array.isArray(plan.actions) ? plan.actions : []) {
           actionList.appendChild(el('li', { text: String(line) }));
         }
@@ -542,9 +486,8 @@ export default {
           body.append(
             sectionHeading('Errors'),
             el('div', {
-              class: 'ui-banner ui-banner--danger',
+              class: 'ui-banner ui-banner--danger sys-banner-flush',
               attrs: { role: 'alert' },
-              style: { margin: '0' },
             }, ...plan.errors.map((line) => el('div', { text: String(line) }))),
           );
         }
@@ -679,11 +622,11 @@ export default {
 
     if (active === 'sessions') {
       const banner = el('div', {
-        class: 'ui-banner ui-banner--danger',
+        class: 'ui-banner ui-banner--danger sys-lockout',
         attrs: { role: 'alert', 'aria-live': 'polite' },
-        style: { margin: '0 0 var(--sp-3) 0', display: 'none' },
         dataset: { role: 'lockout-banner' },
       });
+      banner.hidden = true;
 
       const sessionsTable = createTable({
         caption: 'Sessions',
@@ -721,11 +664,11 @@ export default {
       });
 
       const caption = el('div', {
+        class: 'sys-muted sys-caption',
         dataset: { role: 'sessions-caption' },
-        style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)', marginTop: 'var(--sp-2)' },
       });
 
-      const tableCol = el('div', {}, sessionsTable.el, caption);
+      const tableCol = el('div', { class: 'sys-sessions-col' }, sessionsTable.el, caption);
 
       const currentInput = input({ type: 'password', autocomplete: 'current-password' });
       const newInput = input({ type: 'password', autocomplete: 'new-password', minLength: 12 });
@@ -733,15 +676,16 @@ export default {
       const currentField = field({ label: 'Current password', input: currentInput, required: true });
       const newField = field({ label: 'New password', input: newInput, hint: 'Minimum 12 characters.', required: true });
       const labelField = field({ label: 'Label (optional)', input: labelInput, hint: 'Max 40 characters.' });
-      const formError = el('div', { attrs: { role: 'alert' }, style: { fontSize: 'var(--fs-1)', color: 'var(--c-danger)', display: 'none' } });
-      const formHint = el('div', { style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)' } });
+      const formError = el('div', { class: 'sys-form-error', attrs: { role: 'alert' } });
+      formError.hidden = true;
+      const formHint = el('div', { class: 'sys-muted' });
       const submitBtn = el('button', { type: 'button', class: 'ui-btn ui-btn--primary', text: 'Change password' });
 
       const form = el('form', {
-        style: { display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' },
+        class: 'sys-session-form',
         attrs: { autocomplete: 'off' },
       },
-        el('div', { text: 'Change password', style: { fontSize: 'var(--fs-3)', fontWeight: 'var(--fw-strong)' } }),
+        el('div', { class: 'sys-form-title', text: 'Change password' }),
         currentField,
         newField,
         labelField,
@@ -750,12 +694,9 @@ export default {
         el('div', { class: 'ui-toolbar' }, submitBtn),
       );
 
-      const formPanel = el('div', { style: { minWidth: '0' } }, panel(form));
+      const formPanel = el('div', { class: 'sys-password' }, panel(form));
 
-      const grid = el('div', {
-        class: 'ui-grid-2',
-        style: { alignItems: 'start' },
-      }, tableCol, formPanel);
+      const grid = el('div', { class: 'ui-grid-2 sys-sessions' }, tableCol, formPanel);
 
       page.append(banner, grid);
 
@@ -775,7 +716,7 @@ export default {
 
       function showFormError(message) {
         formError.textContent = message || '';
-        formError.style.display = message ? 'block' : 'none';
+        formError.hidden = !message;
       }
 
       async function submitPassword() {
@@ -884,12 +825,12 @@ export default {
         const until = lockout && Number.isFinite(lockout.until) ? lockout.until : null;
         if (!changed('lockout', String(until))) return;
         if (!until) {
-          banner.style.display = 'none';
+          banner.hidden = true;
           banner.textContent = '';
           if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
           return;
         }
-        banner.style.display = 'block';
+        banner.hidden = false;
         const tick = () => {
           const remaining = Math.max(0, until - Date.now());
           const total = Math.ceil(remaining / 1000);
@@ -945,15 +886,12 @@ export default {
       };
     }
 
-    const healthBody = el('div');
-    const healthWrap = panel(el('div', { style: { display: 'flex', flexDirection: 'column' } }, healthBody));
+    const healthBody = el('div', { class: 'sys-health' });
+    const healthWrap = panel(el('div', { class: 'sys-health-wrap' }, healthBody));
 
-    const jobsWrap = el('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' } });
+    const jobsWrap = el('div', { class: 'sys-jobs' });
 
-    const storageLine = el('div', {
-      class: 'ui-row',
-      style: { gap: 'var(--sp-2)', fontSize: 'var(--fs-2)', color: 'var(--c-text-1)' },
-    });
+    const storageLine = el('div', { class: 'ui-row sys-storage-line' });
     const storageTable = createTable({
       caption: 'Storage files',
       rowKey: 'file',
@@ -975,7 +913,7 @@ export default {
     storageDisclosure.body.appendChild(storageTable.el);
 
     const metricsLine = el('div', {
-      style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)' },
+      class: 'sys-metrics-line',
       dataset: { role: 'metrics-line' },
     });
     const metricsTable = createTable({
@@ -995,53 +933,40 @@ export default {
       loading: 'first',
       emptyState: { title: 'No requests recorded.', hint: 'Metrics appear after the server handles traffic.' },
     });
-    const metricsCaption = el('div', {
-      style: { fontSize: 'var(--fs-1)', color: 'var(--c-text-2)', marginTop: 'var(--sp-2)' },
-    });
+    const metricsCaption = el('div', { class: 'sys-muted sys-caption' });
     const metricsDisclosure = disclosure('Metrics detail', () => {
-      metricsTable.setLoading('first');
       store.actions.system.loadMetrics().catch(() => {});
-    });
+    }, { always: true });
     metricsDisclosure.body.append(metricsTable.el, metricsCaption);
 
-    const dangerRule = el('div', { style: { borderTop: 'var(--bw) solid var(--c-border)', marginTop: 'var(--sp-6)' } });
-
     const resetBtn = el('button', { type: 'button', class: 'ui-btn ui-btn--danger', text: 'Reset config' });
-    const dangerZone = el('div', { style: { marginTop: 'var(--sp-4)' } },
-      el('div', { text: 'Danger zone', style: { fontSize: 'var(--fs-1)', fontWeight: 'var(--fw-medium)', color: 'var(--c-text-2)', marginBottom: 'var(--sp-2)' } }),
-      el('div', {
-        style: {
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: 'var(--sp-4)',
-        },
-      },
-      el('div', {},
-        el('div', { text: 'Reset config', style: { fontSize: 'var(--fs-3)', fontWeight: 'var(--fw-medium)', color: 'var(--c-text-1)' } }),
-        el('div', {
-          text: 'Empties employees, templates and buttons. Marks, tokens, logs and backups are not touched. This cannot be undone from here.',
-          style: { fontSize: 'var(--fs-2)', color: 'var(--c-text-2)', maxWidth: '72ch' },
-        }),
-      ),
-      resetBtn),
+    const dangerZone = el('div', { class: 'sys-danger' },
+      el('div', { class: 'sys-section-heading sys-danger-heading', text: 'Danger zone' }),
+      el('div', { class: 'sys-danger-row' },
+        el('div', { class: 'sys-danger-copy' },
+          el('div', { class: 'sys-danger-title', text: 'Reset config' }),
+          el('div', {
+            class: 'sys-danger-text',
+            text: 'Empties employees, templates and buttons. Marks, tokens, logs and backups are not touched. This cannot be undone from here.',
+          }),
+        ),
+        resetBtn),
     );
 
     page.append(
       sectionHeading('Health'),
       healthWrap,
-      el('div', { style: { height: 'var(--sp-4)' } }),
+      el('div', { class: 'sys-gap' }),
       sectionHeading('Jobs'),
       jobsWrap,
-      el('div', { style: { height: 'var(--sp-4)' } }),
+      el('div', { class: 'sys-gap' }),
       sectionHeading('Storage'),
       storageLine,
       storageDisclosure.el,
-      el('div', { style: { height: 'var(--sp-4)' } }),
+      el('div', { class: 'sys-gap' }),
       sectionHeading('Metrics'),
       metricsLine,
       metricsDisclosure.el,
-      dangerRule,
       dangerZone,
     );
 
@@ -1100,8 +1025,7 @@ export default {
 
     function jobLine(job) {
       const line = el('div', {
-        class: 'ui-row',
-        style: { flexWrap: 'wrap', gap: 'var(--sp-2)', minHeight: 'var(--h-row)', fontSize: 'var(--fs-2)' },
+        class: 'ui-row sys-job',
         dataset: { job: job.name },
       });
       const runBtn = el('button', {
@@ -1113,17 +1037,17 @@ export default {
       });
       const feedback = jobFeedback.get(job.name) || { error: '', result: null };
       const resultBox = el('div', {
-        style: { flexBasis: '100%', fontSize: 'var(--fs-1)', color: 'var(--c-text-2)', fontFamily: 'var(--font-mono)', whiteSpace: 'pre-wrap' },
+        class: 'sys-job-result',
         dataset: { role: 'job-result' },
       });
       const errorBox = el('div', {
-        style: { flexBasis: '100%', fontSize: 'var(--fs-2)', color: 'var(--c-danger)' },
+        class: 'sys-job-error',
         attrs: { role: 'alert' },
         dataset: { role: 'job-error' },
       });
       errorBox.textContent = feedback.error;
       if (feedback.result != null) renderJobResult(resultBox, feedback.result);
-      const sep = () => el('span', { text: '\u00b7', style: { color: 'var(--c-text-3)' } });
+      const sep = () => el('span', { class: 'sys-sep', text: '\u00b7' });
 
       const intervalHours = Number.isFinite(job.intervalMs) ? job.intervalMs / 3600000 : null;
       const intervalText = intervalHours == null ? EM
@@ -1136,10 +1060,10 @@ export default {
         sep(),
         badge(job.running ? 'running' : 'idle', { tone: job.running ? 'warning' : 'neutral' }),
         sep(),
-        el('span', { text: 'last ', style: { color: 'var(--c-text-2)' } }),
+        el('span', { class: 'sys-job-word', text: 'last ' }),
         relCell(job.lastRun),
         sep(),
-        el('span', { text: 'next ', style: { color: 'var(--c-text-2)' } }),
+        el('span', { class: 'sys-job-word', text: 'next ' }),
         relCell(job.nextRun),
         runBtn,
         errorBox,
@@ -1179,15 +1103,8 @@ export default {
         return;
       }
       const pre = el('pre', {
+        class: 'sys-pre',
         text: JSON.stringify(result, null, 2),
-        style: {
-          margin: '0',
-          fontFamily: 'var(--font-mono)',
-          fontSize: 'var(--fs-1)',
-          whiteSpace: 'pre-wrap',
-          maxHeight: 'var(--sp-16)',
-          overflow: 'auto',
-        },
       });
       const det = disclosure('Result detail', null);
       det.body.appendChild(pre);
@@ -1234,7 +1151,7 @@ export default {
       }
       metricsLine.append(
         el('span', { text: `Since ${absTime(metric.since) || EM}` }),
-        el('span', { text: ' \u00b7 ', style: { color: 'var(--c-text-3)' } }),
+        el('span', { class: 'sys-sep', text: ' \u00b7 ' }),
         el('span', { text: `${metric.totals && Number.isFinite(metric.totals.requests) ? metric.totals.requests : 0} requests` }),
       );
       const limits = metric.rateLimits || {};

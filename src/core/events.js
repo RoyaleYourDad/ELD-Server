@@ -114,9 +114,4 @@ const bus = {
   closeAll,
 };
 
-bus.middleware = () => (req, res, next) => {
-  req.bus = bus;
-  next();
-};
-
 module.exports = bus;

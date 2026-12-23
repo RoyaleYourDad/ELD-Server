@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { DATA_DIR } = require('./paths');
+const recoveries = require('./recoveries');
 const SEED_TOOLS = require('./tools-seed');
 
 const TOOLS_FILE = path.join(DATA_DIR, 'tools.json');
@@ -349,7 +350,11 @@ function normalizeState(input) {
   for (const raw of Array.isArray(input.tools) ? input.tools : []) {
     if (!isPlainObject(raw)) continue;
     const check = validateTool(raw, { existing: raw });
-    if (!check.ok || seen.has(check.value.id)) continue;
+    if (!check.ok) {
+      console.warn(`[tools] dropped invalid tool "${raw && raw.id ? raw.id : '?'}": ${check.error}`);
+      continue;
+    }
+    if (seen.has(check.value.id)) continue;
     seen.add(check.value.id);
     tools.push({
       ...check.value,
@@ -379,6 +384,7 @@ function load() {
     try {
       fs.renameSync(TOOLS_FILE, backup);
       console.error(`[tools] tools.json was unreadable (${e.message}); moved to ${path.basename(backup)}`);
+      recoveries.record({ file: 'tools.json', reason: e.message });
     } catch {}
     cache = seedState();
     return cache;
@@ -394,7 +400,13 @@ function persist(next) {
     tools: next,
   };
   const tmp = `${TOOLS_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(saved, null, 2), 'utf8');
+  const fd = fs.openSync(tmp, 'w');
+  try {
+    fs.writeSync(fd, JSON.stringify(saved, null, 2), null, 'utf8');
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
   fs.renameSync(tmp, TOOLS_FILE);
   cache = saved;
   return saved;

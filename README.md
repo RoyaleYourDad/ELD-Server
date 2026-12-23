@@ -93,6 +93,7 @@ environment.
 | `ELD_TRUST_PROXY` | off | Express `trust proxy` value; set it when behind a reverse proxy |
 | `ELD_HANDOFF_SECRET` | - | Optional shared secret for the portal token handoff |
 | `ELD_HANDOFF_TRUST` | off | `1` skips probing a handed-off token before storing it |
+| `ELD_MARKS_OPEN` | off | `1` disables the marks `x-lr-token` binding for one migration release; turn it off when every install has synced |
 | `ELD_CAPTURE_LOG_ROWS` | off | `1` writes raw crawler rows into `data/` for debugging (contains personal data) |
 | `ELD_ENV_FILE` | `./.env` | Env file to load instead of the default; must be set in the real environment |
 
@@ -104,8 +105,9 @@ environment.
 | --- | --- |
 | `/api/tools`, `/api/tools/:id`, `/api/tools/:id/source`, `/api/tools/:id/background-bundle`, `/tool-files/*` | Public read |
 | `/api/config`, `/api/employees`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Public read |
-| `/api/lr/marks` (GET/PUT) | Public; the signed-in portal account is passed as `x-lr-email` / `x-lr-source`, or `?as=` for the admin console |
-| `/api/registry/handoff` | Public, plus the configured `ELD_HANDOFF_SECRET` when set |
+| `/api/lr/marks` (GET/PUT) | Public, but bound to the handed-off identity: `x-lr-email` + `x-lr-source` and `x-lr-token` matching the registry token for that email. `?as=` with an admin session bypasses the binding. `ELD_MARKS_OPEN=1` disables the token check for migration |
+| `/api/registry/handoff` | Public, plus the configured `ELD_HANDOFF_SECRET` when set; rejected handoffs are audited |
+| `GET /api/source/tree`, `GET /api/source/file` | Admin session or admin token; read-only allowlist (`src/`, `public/`, `scripts/`, seed, root docs), 1 MB per file, traversal rejected with 404 |
 | `POST/PUT/DELETE /api/tools*`, `PUT/POST /api/tools/:id/source`, config writes, imports, backups, restore, index rebuild | Admin session or admin token |
 | Admin console (`/ui/`) | Admin session |
 
@@ -116,8 +118,20 @@ Known limitations, stated rather than hidden:
   proxy and set `ELD_TRUST_PROXY`. Do not expose plain HTTP to the internet.
 - **First-run setup is reachable from anywhere.** Set the admin password immediately
   after the server is reachable. There is no loopback-only guard and no setup token.
+- **Admin session tokens are hashed at rest** (`sha256` hex in `admin.json`; legacy
+  plaintext tokens are migrated on load). The cookie still carries the plaintext token.
+  Session cookies are `Secure` when TLS is on, or when `ELD_TRUST_PROXY` is set and
+  `req.secure` is true, so terminate TLS at the proxy and forward `X-Forwarded-Proto`.
 - **Server-side portal tokens are stored unencrypted** (they are needed to crawl the
   API). Protect the data directory and keep the server on your own network.
+- **Body limits and memory.** Most JSON routes cap bodies at 5-8 MB. `POST
+  /api/backups/import` accepts up to 64 MB because a real backup can carry full tool
+  sources, marks buckets and history; `POST /api/tools/import` accepts up to 32 MB.
+  A large import is parsed in memory in one process - do not run huge imports
+  alongside other heavy work.
+- **Recoveries are surfaced.** If a data file is unreadable, the server renames it
+  aside, reseeds, and reports the event in `/api/health` (`recoveries`) and as a
+  banner in the console.
 - **Tool code is trusted.** The server is the source of truth for code that runs in
   the extension vessel; anyone with the admin password can change what the extension
   executes.
@@ -170,8 +184,12 @@ seed/tools.json        Initial tool catalog with source files
 scripts/               Port cleanup, employee seeding
 ```
 
-The console in `public/` is plain HTML/CSS/JS served statically - there is no build
-step and no framework. Open `/ui/kit.html` for a live component reference.
+The console in `public/` is plain HTML/CSS/JS served statically - no framework and no
+bundler for pages. The only build step is the Code Studio editor: `npm run build:ui`
+bundles the vendored CodeMirror 6 packages into `public/vendor/editor.bundle.js`
+(gitignored; `prestart`/`predev` run it automatically). Open `/ui/kit.html` for a live
+component reference. `GET /api/source/tree` and `GET /api/source/file` back the
+read-only Server source explorer in Code Studio.
 
 ### How the extension loads tools
 
@@ -189,15 +207,20 @@ step and no framework. Open `/ui/kit.html` for a live component reference.
   whole tool or create a new one. Needs the `x-admin-token` header. Get a token
   with `POST /api/admin/extension-token` and the admin password.
 
+See [TOOLS-GUIDE.md](TOOLS-GUIDE.md) for step-by-step examples: edit an existing
+file, replace a whole file, or add a new tool with the console or with `curl`.
+
 ---
 
 ## Scripts
 
 | Command | Does |
 | --- | --- |
-| `npm start` | Free the port, then start |
-| `npm run dev` | Start with `node --watch` |
-| `npm run free-port` | Only stop a previous instance |
+| `npm start` | Free the port, build the editor bundle, check encoding (warn), then start |
+| `npm run dev` | Same as start with `node --watch` |
+| `npm run build:ui` | Build `public/vendor/editor.bundle.js` (CodeMirror 6, esbuild) |
+| `npm run check:encoding` | Fail on BOMs or mojibake in source files |
+| `npm run free-port` | Only stop a previous instance (refuses in `NODE_ENV=production` without `--force`) |
 | `npm run seed` | Seed a starter employee directory (dry run by default) |
 
 Scripts load `.env` as well, so `npm run free-port` and `npm run seed` see the same

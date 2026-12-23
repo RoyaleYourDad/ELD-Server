@@ -196,7 +196,7 @@ function currentState() {
   const status = readJson(STATUS_FILE) || {};
   if (status.lastError && !status.lastSuccessAt) return { state: 'error', status };
   if (status.lastError && status.lastSuccessAt) {
-    return { state: 'ok', status };
+    return { state: 'degraded', status };
   }
   if (status.lastSuccessAt) return { state: 'ok', status };
   if (status.lastAttemptAt) return { state: 'error', status };
@@ -465,20 +465,10 @@ async function buildOnce(fetchImpl = fetch) {
     const tokenPick = registry.pickToken();
     if (!tokenPick) {
       if (attempt === 0) {
+        // No tokens yet (scheduler boot or before first handoff): write status
+        // only, never a failed history row.
         writeStatus({ lastAttemptAt: new Date().toISOString(), lastError: 'no-token' });
         progress = { running: false, phase: 'no-token', done: 0, total: 0, drivers: 0, startedAt: progress.startedAt };
-        appendHistory({
-          at: new Date().toISOString(),
-          durationMs: 0,
-          ok: false,
-          companyCount: 0,
-          driverCount: 0,
-          incompleteCount: 0,
-          tokenEmail: null,
-          error: 'no-token',
-          revision: (readJson(STATUS_FILE) || {}).revision || 0,
-          changed: false,
-        });
         try {
           bus.emit('crawl.done', { ok: false, revision, changed: false, durationMs: 0 });
         } catch {}

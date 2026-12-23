@@ -127,8 +127,6 @@ export default {
       loaded: false,
       loading: false,
       error: null,
-      adminKeys: new WeakMap(),
-      adminKeySeq: 0,
       seq: 0,
     };
 
@@ -158,12 +156,13 @@ export default {
     let liveTimer = null;
 
 
+    // Stable key from the row content, so an SSE live refresh does not collapse an expanded row.
     function getRowKey(row) {
-      if (!state.adminKeys.has(row)) {
-        state.adminKeySeq += 1;
-        state.adminKeys.set(row, `audit-${state.adminKeySeq}`);
-      }
-      return state.adminKeys.get(row);
+      const r = row || {};
+      const sig = [r.at, r.action, r.target, r.revision, r.outcome, r.actor, r.email].join('|');
+      let h = 5381;
+      for (let i = 0; i < sig.length; i += 1) h = ((h * 33) ^ sig.charCodeAt(i)) >>> 0;
+      return `audit-${h.toString(36)}`;
     }
 
     function persist() {

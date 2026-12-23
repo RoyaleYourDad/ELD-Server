@@ -1,6 +1,7 @@
 'use strict';
 
 
+const crypto = require('crypto');
 const express = require('express');
 const bus = require('../core/events');
 const store = require('../core/store');
@@ -14,11 +15,30 @@ const { clientIp, auditActor, audit, isAdminAuthed, requireServerAdminApi } = re
 const state = () => store.get();
 
 const marksRateLimited = createRateLimiter({
-  limit: 60,
+  limit: 120,
   windowMs: 60_000,
   maxKeys: 10_000,
   onLimit: () => metrics.countRateLimit('marks'),
 });
+
+// One office behind one NAT shares an IP. Key the limiter by IP + employee so
+// one busy client cannot lock out everyone else.
+function marksLimitKey(req) {
+  const ip = req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
+  return `${ip}|${lrEmailOf(req) || '-'}`;
+}
+
+function tokenMatches(supplied, expected) {
+  if (typeof supplied !== 'string' || typeof expected !== 'string' || !expected) return false;
+  const a = Buffer.from(supplied, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
 
 function lrEmailOf(req) {
   const raw = req.get && req.get('x-lr-email');
@@ -47,6 +67,18 @@ function bindingOf(req) {
   const email = lrEmailOf(req);
   if (!email) {
     return { error: { status: 400, message: 'Missing or invalid x-lr-email header.' } };
+  }
+  // Bind non-admin marks traffic to the handed-off portal token when a
+  // registry entry exists. ELD_MARKS_OPEN=1 is the temporary escape hatch.
+  if (String(process.env.ELD_MARKS_OPEN || '') !== '1') {
+    const entry = registry.get(email);
+    if (!entry) {
+      return { error: { status: 404, message: 'Unknown employee email.' } };
+    }
+    const supplied = req.get && req.get('x-lr-token');
+    if (!tokenMatches(supplied, entry.token)) {
+      return { error: { status: 403, message: 'Marks token mismatch — hand off again from the extension.' } };
+    }
   }
   return { email };
 }
@@ -114,8 +146,7 @@ const router = express.Router();
 
 
 router.get('/api/lr/marks', (req, res) => {
-  const ip = req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
-  if (marksRateLimited(ip)) {
+  if (marksRateLimited(marksLimitKey(req))) {
     return res.status(429).json({ ok: false, error: 'Too many marks requests. Slow down.' });
   }
 
@@ -152,8 +183,7 @@ router.get('/api/lr/marks', (req, res) => {
 });
 
 router.put('/api/lr/marks', ...jsonBody('2mb'), (req, res) => {
-  const ip = req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
-  if (marksRateLimited(ip)) {
+  if (marksRateLimited(marksLimitKey(req))) {
     return res.status(429).json({ ok: false, error: 'Too many marks requests. Slow down.' });
   }
 

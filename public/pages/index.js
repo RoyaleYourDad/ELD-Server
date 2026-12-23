@@ -24,6 +24,7 @@ const STATE_TONE = {
   ok: 'success',
   running: 'warning',
   error: 'danger',
+  degraded: 'warning',
   idle: 'neutral',
 };
 
@@ -126,163 +127,10 @@ function errorText(err, heading) {
 }
 
 
-function ensureStyles() {
-  if (document.getElementById('ix-page-style')) return;
-  const style = document.createElement('style');
-  style.id = 'ix-page-style';
-  style.textContent = `
-    .ix-panel {
-      border: var(--bw) solid var(--c-border);
-      border-radius: var(--r-panel);
-      background: var(--c-surface);
-      min-width: 0;
-    }
-    .ix-dl {
-      display: grid;
-      grid-template-columns: max-content 1fr;
-      column-gap: var(--sp-6);
-      row-gap: var(--sp-2);
-      padding: var(--sp-4);
-    }
-    .ix-dt {
-      color: var(--c-text-2);
-      font-size: var(--fs-2);
-    }
-    .ix-dd {
-      color: var(--c-text-1);
-      font-size: var(--fs-2);
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-    .ix-dd.is-mono { font-family: var(--font-mono); }
-    .ix-actions-row {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: var(--sp-2);
-      padding: 0 var(--sp-4) var(--sp-4);
-      flex-wrap: wrap;
-    }
-    .ix-progress {
-      display: flex;
-      flex-direction: column;
-      gap: var(--sp-2);
-      padding: 0 var(--sp-4) var(--sp-4);
-    }
-    .ix-progress-track {
-      height: var(--sp-1);
-      border-radius: var(--r-pill);
-      background: var(--c-border);
-      overflow: hidden;
-    }
-    .ix-progress-fill {
-      height: 100%;
-      background: var(--c-primary);
-    }
-    .ix-progress-meta {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--sp-3);
-      font-size: var(--fs-1);
-      color: var(--c-text-2);
-      flex-wrap: wrap;
-    }
-    .ix-trunc {
-      color: var(--c-warning);
-      font-family: var(--font-mono);
-      font-size: var(--fs-1);
-      overflow-wrap: anywhere;
-    }
-    .ix-warning-line {
-      color: var(--c-warning);
-      font-size: var(--fs-1);
-    }
-    .ix-danger-line {
-      color: var(--c-danger);
-      font-size: var(--fs-2);
-      overflow-wrap: anywhere;
-    }
-    .ix-star {
-      color: var(--c-warning);
-      font-size: var(--fs-3);
-      line-height: 1;
-      padding: var(--sp-1);
-      border-radius: var(--r-control);
-    }
-    .ix-star.is-off { color: var(--c-text-3); }
-    .ix-star:hover:not(:disabled) { background: var(--c-hover); }
-    .ix-star:disabled { color: var(--c-text-3); }
-    .ix-history {
-      display: flex;
-      flex-direction: column;
-      gap: var(--sp-3);
-    }
-    .ix-summary {
-      cursor: pointer;
-      font-size: var(--fs-2);
-      font-weight: var(--fw-medium);
-      color: var(--c-text-1);
-      padding: var(--sp-3) var(--sp-4);
-      border: var(--bw) solid var(--c-border);
-      border-radius: var(--r-panel);
-      background: var(--c-surface);
-      list-style-position: inside;
-    }
-    .ix-summary:hover { background: var(--c-hover); }
-    .ix-summary:focus-visible { box-shadow: var(--ring); outline: none; }
-    .ix-history-body {
-      display: flex;
-      flex-direction: column;
-      gap: var(--sp-4);
-      padding-top: var(--sp-3);
-    }
-    .ix-pre-label {
-      font-size: var(--fs-2);
-      color: var(--c-text-2);
-      margin-bottom: var(--sp-2);
-    }
-    .ix-pre {
-      border: var(--bw) solid var(--c-border);
-      border-radius: var(--r-control);
-      background: var(--c-canvas);
-      padding: var(--sp-3);
-      font-size: var(--fs-1);
-      font-family: var(--font-mono);
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .ix-probe-text { font-size: var(--fs-1); }
-    .ix-expansion {
-      display: flex;
-      flex-direction: column;
-      gap: var(--sp-1);
-      font-size: var(--fs-2);
-    }
-    .ix-expansion-line { font-family: var(--font-mono); font-size: var(--fs-1); overflow-wrap: anywhere; }
-    .ix-expansion-error { color: var(--c-danger); overflow-wrap: anywhere; }
-    .ix-note {
-      padding: 0 var(--sp-4) var(--sp-4);
-      color: var(--c-text-2);
-      font-size: var(--fs-2);
-    }
-    .ix-inline-error {
-      display: flex;
-      align-items: center;
-      gap: var(--sp-2);
-      padding: 0 var(--sp-4) var(--sp-4);
-      color: var(--c-danger);
-      font-size: var(--fs-1);
-      flex-wrap: wrap;
-    }
-    .ix-loading-pad { padding: var(--sp-4); }
-  `;
-  document.head.appendChild(style);
-}
 
 
 export default {
   mount() {
-    ensureStyles();
 
     const page = el('div', { class: 'ui-page' });
     const stack = el('div', { class: 'ui-stack' });

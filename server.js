@@ -20,7 +20,7 @@ const adminStore = require('./src/core/admin-store');
 
 const PORT = Number(process.env.PORT) || 8787;
 const HOST = process.env.HOST || '0.0.0.0';
-const ADMIN_KEY = process.env.ADMIN_KEY || '';
+const TLS_ON = Boolean(process.env.ELD_TLS_CERT && process.env.ELD_TLS_KEY);
 
 const app = express();
 app.disable('x-powered-by');
@@ -32,7 +32,6 @@ if (TRUST_PROXY) {
 }
 
 app.use(metrics.middleware());
-app.use(bus.middleware());
 
 // Any Host header is accepted. The server may be reached through any custom
 // DNS name, proxy or port; access control lives on the admin password, not on
@@ -90,6 +89,7 @@ app.use(require('./src/routes/marks'));
 app.use(require('./src/routes/registry'));
 app.use(require('./src/routes/index'));
 app.use(require('./src/routes/ops'));
+app.use(require('./src/routes/source'));
 app.use(require('./src/routes/system'));
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -104,7 +104,22 @@ app.use('/ui', (req, res, next) => {
   res.status(404).type('text/plain').send('Not found');
 });
 
+// The admin console gets a strict CSP (self only). Tool files keep their
+// frame-permissive headers. Inline styles remain allowed until page cleanup.
+app.use('/ui', (req, res, next) => {
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
+  );
+  if (TLS_ON) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
+
 app.use('/ui', express.static(PUBLIC_DIR, { etag: true, maxAge: 0, index: 'index.html' }));
+
+const FAVICON_SVG = path.join(PUBLIC_DIR, 'favicon.svg');
+app.get('/favicon.svg', (req, res) => res.type('image/svg+xml').sendFile(FAVICON_SVG));
+app.get('/favicon.ico', (req, res) => res.type('image/svg+xml').sendFile(FAVICON_SVG));
 
 const HAS_INDEX_HTML = fs.existsSync(INDEX_HTML);
 app.use((req, res, next) => {
@@ -171,7 +186,6 @@ function start() {
       }`
     );
     console.log(`  revision    ${c.revision}${c.updatedAt ? ` (updated ${c.updatedAt})` : ' (empty)'}`);
-    console.log(`  admin key   ${ADMIN_KEY ? 'legacy value set (not enforced)' : 'not set (not required)'}`);
     console.log(`  admin pw    ${adminStore.hasPassword() ? 'SET (write APIs gated)' : 'NOT SET — POST /api/admin/setup to set it'}`);
     console.log('');
 
@@ -197,6 +211,22 @@ function start() {
 
     jobs.start();
   };
+
+  // Graceful shutdown: stop jobs and SSE streams, close the listener, and
+  // force-exit after 5s if something still hangs.
+  let shuttingDown = false;
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[server] ${signal} received; shutting down`);
+    try { crawler.stopScheduler(); } catch {}
+    try { jobs.stop(); } catch {}
+    try { bus.closeAll(); } catch {}
+    try { server.close(); } catch {}
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
 
   // "0.0.0.0" listens on IPv4 only. Chrome resolves "localhost" to IPv6 ::1
   // first, so bind dual-stack "::" to serve both localhost and LAN clients.

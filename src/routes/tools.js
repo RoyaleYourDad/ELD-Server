@@ -201,7 +201,7 @@ router.get('/api/tools/:id/popup-bundle', async (req, res) => {
 
 // Admin-only writes. requireServerAdminApi checks the admin session cookie or
 // x-admin-token header and rejects every request when no admin password is set.
-router.post('/api/tools/import', requireServerAdminApi, ...jsonBody('8mb'), (req, res) => {
+router.post('/api/tools/import', requireServerAdminApi, ...jsonBody('32mb'), (req, res) => {
   const r = toolsStore.importTools(req.body);
   if (!r.ok) return res.status(400).json({ ok: false, error: r.error });
   audit(req, {

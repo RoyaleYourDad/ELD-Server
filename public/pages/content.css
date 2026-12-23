@@ -551,3 +551,14 @@
     overflow: visible;
   }
 }
+
+.content-draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+.content-draft-banner[hidden] {
+  display: none;
+}

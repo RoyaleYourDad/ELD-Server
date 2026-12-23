@@ -2,7 +2,7 @@
 import { api } from '../data/client.js';
 import { onAuthFailure } from '../data/client.js';
 import { store } from '../data/store.js';
-import { emptyState } from '../primitives.js';
+import { emptyState, createModal } from '../primitives.js';
 import { renderAuth, openChangePassword } from './auth.js';
 
 const auth = {
@@ -111,15 +111,9 @@ function isEmDash(value) {
 }
 
 
-const pages = new Map();
 let activeView = null;
 let activeRoute = null;
 let activeSegment = null;
-
-export function registerPage(route, mountFn) {
-  if (typeof mountFn !== 'function') throw new TypeError('registerPage expects a mount function');
-  pages.set(route, mountFn);
-}
 
 async function loadPageModule(name) {
   const mod = await import(`../pages/${name}.js`);
@@ -155,9 +149,10 @@ function normalizeView(result) {
       el: result.el,
       unmount: typeof result.unmount === 'function' ? result.unmount : null,
       onEvent: typeof result.onEvent === 'function' ? result.onEvent : null,
+      canLeave: typeof result.canLeave === 'function' ? result.canLeave : null,
     };
   }
-  if (result instanceof Element) return { el: result, unmount: null, onEvent: null };
+  if (result instanceof Element) return { el: result, unmount: null, onEvent: null, canLeave: null };
   return null;
 }
 
@@ -171,35 +166,30 @@ async function mountInto(container, route, segment) {
   activeView = null;
   container.replaceChildren();
 
-  const mountFn = pages.get(route);
   let view = null;
   try {
-    if (mountFn) {
-      view = normalizeView(mountFn({ route, segment, navigate }));
-    } else {
-      let mod = null;
-      try {
-        mod = await loadPageModule(route);
-      } catch (err) {
-        if (seq === mountSeq) {
-          container.append(notImplemented(route, segment, err && err.message ? err.message : String(err)));
-        }
-        return;
+    let mod = null;
+    try {
+      mod = await loadPageModule(route);
+    } catch (err) {
+      if (seq === mountSeq) {
+        container.append(notImplemented(route, segment, err && err.message ? err.message : String(err)));
       }
-      if (seq !== mountSeq) return;
-      const fn = mod && typeof mod.mount === 'function' ? mod.mount : (typeof mod === 'function' ? mod : null);
-      if (!fn) {
-        container.append(notImplemented(route, segment));
-        return;
-      }
-      view = normalizeView(fn({ route, segment, navigate }));
-      if (view && typeof mod.unmount === 'function') {
-        const pageUnmount = mod.unmount;
-        const own = view.unmount;
-        view.unmount = () => {
-          try { if (own) own(); } finally { pageUnmount(); }
-        };
-      }
+      return;
+    }
+    if (seq !== mountSeq) return;
+    const fn = mod && typeof mod.mount === 'function' ? mod.mount : (typeof mod === 'function' ? mod : null);
+    if (!fn) {
+      container.append(notImplemented(route, segment));
+      return;
+    }
+    view = normalizeView(fn({ route, segment, navigate }));
+    if (view && typeof mod.unmount === 'function') {
+      const pageUnmount = mod.unmount;
+      const own = view.unmount;
+      view.unmount = () => {
+        try { if (own) own(); } finally { pageUnmount(); }
+      };
     }
   } catch (err) {
     if (seq === mountSeq) {
@@ -248,9 +238,27 @@ function parseHash() {
   return { route, segment };
 }
 
-function renderRoute() {
+let routeToken = 0;
+
+async function renderRoute() {
   const { route, segment } = parseHash();
+  const token = ++routeToken;
   const changed = activeRoute !== null && (route !== activeRoute || segment !== activeSegment);
+  if (changed && activeView && typeof activeView.canLeave === 'function') {
+    let allowed = true;
+    try {
+      allowed = await activeView.canLeave({ route, segment });
+    } catch {
+      allowed = false;
+    }
+    if (token !== routeToken) return;
+    if (!allowed) {
+      // Abort navigation: restore the previous hash without re-triggering the guard.
+      const prev = activeSegment ? `#/${activeRoute}/${activeSegment}` : `#/${activeRoute}`;
+      if (location.hash !== prev) location.hash = prev;
+      return;
+    }
+  }
   activeRoute = route;
   activeSegment = segment;
 
@@ -378,7 +386,8 @@ function renderStatusStrip() {
         : null;
       label = pct === null ? 'Index: running' : `Index: running ${pct}%`;
       tone = 'warning';
-    } else if (state === 'error') { label = 'Index: error'; tone = 'danger'; }
+    } else if (state === 'degraded') { label = 'Index: degraded'; tone = 'warning'; }
+    else if (state === 'error') { label = 'Index: error'; tone = 'danger'; }
     else { label = 'Index: not built'; tone = 'neutral'; }
   } else if (indexed === false) {
     label = 'Index: not built';
@@ -440,10 +449,37 @@ function hasOfflineError() {
 
 function renderBanner() {
   if (!appEl) return;
-  const bannerEl = appEl.querySelector('.banner');
-  if (!bannerEl) return;
-  const offline = hasOfflineError() || (sawLive && connectionKind() === 'offline');
-  bannerEl.hidden = !offline;
+  const bannerEl = appEl.querySelector('.banner:not(.banner--recovery)');
+  if (bannerEl) {
+    const offline = hasOfflineError() || (sawLive && connectionKind() === 'offline');
+    bannerEl.hidden = !offline;
+  }
+  renderRecoveryBanner();
+}
+
+function renderRecoveryBanner() {
+  if (!appEl) return;
+  const elb = appEl.querySelector('.banner--recovery');
+  if (!elb) return;
+  const rec = readAny('health.recoveries');
+  const list = Array.isArray(rec) ? rec : [];
+  if (!list.length) {
+    elb.hidden = true;
+    return;
+  }
+  const sig = list.map((r) => `${r.file}@${r.at}`).join('|');
+  let dismissed = '';
+  try { dismissed = sessionStorage.getItem('recoveries.dismissed') || ''; } catch {}
+  if (dismissed === sig) {
+    elb.hidden = true;
+    return;
+  }
+  const text = elb.querySelector('.banner-text');
+  if (text) {
+    text.textContent = `Data file recovery: ${list.map((r) => `${r.file} (${r.reason})`).join('; ')}`;
+  }
+  elb.dataset.sig = sig;
+  elb.hidden = false;
 }
 
 
@@ -523,6 +559,250 @@ function buildThemeToggle() {
   return btn;
 }
 
+const DENSITY_KEY = 'ui.density';
+function readDensity() {
+  try {
+    return localStorage.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable';
+  } catch {
+    return 'comfortable';
+  }
+}
+
+function applyDensity(mode) {
+  const root = document.documentElement;
+  if (mode === 'compact') root.dataset.density = 'compact';
+  else delete root.dataset.density;
+}
+
+function cycleDensity() {
+  const next = readDensity() === 'compact' ? 'comfortable' : 'compact';
+  applyDensity(next);
+  try { localStorage.setItem(DENSITY_KEY, next); } catch {}
+  const btn = appEl && appEl.querySelector('.density-toggle');
+  if (btn) {
+    btn.textContent = next === 'compact' ? 'Compact' : 'Comfortable';
+    btn.title = `Density: ${next} (click to toggle)`;
+    btn.setAttribute('aria-label', btn.title);
+  }
+  toast(`Density: ${next}.`, { kind: 'neutral' });
+}
+
+function buildDensityToggle() {
+  const mode = readDensity();
+  applyDensity(mode);
+  const btn = h('button', 'density-toggle', mode === 'compact' ? 'Compact' : 'Comfortable');
+  btn.type = 'button';
+  btn.title = `Density: ${mode} (click to toggle)`;
+  btn.setAttribute('aria-label', btn.title);
+  btn.addEventListener('click', cycleDensity);
+  return btn;
+}
+
+function fuzzyScore(query, text) {
+  const q = String(query || '').toLowerCase();
+  const t = String(text || '').toLowerCase();
+  if (!q) return 1;
+  let ti = 0;
+  let score = 0;
+  let streak = 0;
+  for (let qi = 0; qi < q.length; qi += 1) {
+    const idx = t.indexOf(q[qi], ti);
+    if (idx === -1) return -1;
+    if (idx === ti) {
+      streak += 1;
+      score += 2 + streak;
+    } else {
+      streak = 0;
+      score += 1;
+    }
+    ti = idx + 1;
+  }
+  return score;
+}
+
+function clickAfterNav(route, label) {
+  const target = `#/${route}`;
+  if (location.hash !== target) location.hash = target;
+  let tries = 0;
+  const tick = () => {
+    tries += 1;
+    if (!appEl) return;
+    const btn = Array.from(appEl.querySelectorAll('button')).find(
+      (b) => b.offsetParent !== null && b.textContent.trim().toLowerCase() === label.toLowerCase(),
+    );
+    if (btn) {
+      btn.click();
+      return;
+    }
+    if (tries < 25) setTimeout(tick, 80);
+  };
+  setTimeout(tick, 80);
+}
+
+function paletteItems() {
+  const items = [];
+  for (const nav of NAV) {
+    items.push({
+      label: `Go to ${nav.label}`,
+      hint: 'Page',
+      run: () => { location.hash = nav.segment ? `#/${nav.route}/${nav.segment}` : `#/${nav.route}`; },
+    });
+  }
+  items.push({
+    label: 'Rebuild index',
+    hint: 'Action',
+    run: async () => {
+      try {
+        await api.crawler.rebuild();
+        toast('Index rebuild started.', { kind: 'success' });
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Rebuild failed.', { kind: 'danger' });
+      }
+    },
+  });
+  items.push({
+    label: 'Create backup',
+    hint: 'Action',
+    run: async () => {
+      try {
+        const res = await api.ops.createBackup();
+        toast(`Backup created: ${(res && res.name) || 'ok'}`, { kind: 'success' });
+        if (store && typeof store.refresh === 'function') store.refresh('backups').catch(() => {});
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Backup failed.', { kind: 'danger' });
+      }
+    },
+  });
+  items.push({ label: 'New employee', hint: 'People', run: () => clickAfterNav('people', 'New employee') });
+  items.push({ label: 'New template', hint: 'Content', run: () => clickAfterNav('content', 'New template') });
+  items.push({
+    label: 'Refresh tools',
+    hint: 'Tools',
+    run: () => {
+      if (location.hash !== '#/tools') location.hash = '#/tools';
+      window.dispatchEvent(new CustomEvent('eld:refresh-tools'));
+    },
+  });
+  items.push({
+    label: 'Toggle theme',
+    hint: 'View',
+    run: () => {
+      const btn = appEl && appEl.querySelector('.theme-toggle');
+      if (btn) btn.click();
+    },
+  });
+  items.push({ label: 'Toggle density', hint: 'View', run: () => cycleDensity() });
+
+  const employees = readAny('config.employees');
+  if (Array.isArray(employees)) {
+    for (const e of employees.slice(0, 200)) {
+      if (!e || !(e.name || e.email)) continue;
+      items.push({
+        label: e.name || e.email,
+        hint: 'Employee',
+        sub: e.email || '',
+        run: () => navigate('people', 'directory'),
+      });
+    }
+  }
+  const templates = readAny('config.templates.templates');
+  if (Array.isArray(templates)) {
+    for (const t of templates.slice(0, 50)) {
+      if (!t || !t.name) continue;
+      items.push({ label: t.name, hint: 'Template', run: () => navigate('content', 'templates') });
+    }
+  }
+  return items;
+}
+
+function openCommandPalette() {
+  if (!appEl) return;
+  const wrap = h('div', 'cmdk');
+  const box = h('input', 'ui-input cmdk-input');
+  box.type = 'text';
+  box.placeholder = 'Type a command or search…';
+  box.autocomplete = 'off';
+  box.setAttribute('aria-label', 'Command palette');
+  box.setAttribute('role', 'combobox');
+  box.setAttribute('aria-expanded', 'true');
+  const list = h('div', 'cmdk-list');
+  list.setAttribute('role', 'listbox');
+  wrap.append(box, list);
+
+  const all = paletteItems();
+  let filtered = all.slice();
+  let active = 0;
+
+  const render = () => {
+    list.replaceChildren();
+    if (!filtered.length) {
+      list.append(h('div', 'cmdk-empty', 'No matching commands.'));
+      box.removeAttribute('aria-activedescendant');
+      return;
+    }
+    filtered.slice(0, 40).forEach((item, i) => {
+      const row = h('button', 'cmdk-item');
+      row.type = 'button';
+      row.id = `cmdk-item-${i}`;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', i === active ? 'true' : 'false');
+      if (i === active) row.classList.add('is-active');
+      row.append(h('span', 'cmdk-label', item.sub ? `${item.label} · ${item.sub}` : item.label));
+      row.append(h('span', 'cmdk-hint', item.hint));
+      row.addEventListener('mousemove', () => { if (active !== i) { active = i; render(); } });
+      row.addEventListener('click', () => runItem(item));
+      list.append(row);
+    });
+    box.setAttribute('aria-activedescendant', `cmdk-item-${active}`);
+  };
+
+  let modal = null;
+  const runItem = (item) => {
+    if (modal) modal.close();
+    try { item.run(); } catch (err) { toast(err && err.message ? err.message : 'Command failed.', { kind: 'danger' }); }
+  };
+
+  box.addEventListener('input', () => {
+    const q = box.value.trim();
+    if (!q) {
+      filtered = all.slice();
+    } else {
+      filtered = all
+        .map((item, idx) => ({ item, idx, score: fuzzyScore(q, `${item.label} ${item.hint} ${item.sub || ''}`) }))
+        .filter((r) => r.score >= 0)
+        .sort((a, b) => b.score - a.score || a.idx - b.idx)
+        .map((r) => r.item);
+    }
+    active = 0;
+    render();
+  });
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (filtered.length) active = (active + 1) % Math.min(filtered.length, 40);
+      render();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (filtered.length) active = (active - 1 + Math.min(filtered.length, 40)) % Math.min(filtered.length, 40);
+      render();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const item = filtered[active];
+      if (item) runItem(item);
+    }
+  });
+
+  modal = createModal({
+    title: 'Command palette',
+    body: wrap,
+    actions: [],
+    variant: 'form',
+  });
+  modal.open();
+  render();
+  setTimeout(() => box.focus(), 0);
+}
+
 function buildTopbar() {
   const bar = h('header', 'topbar');
   const menuBtn = h('button', 'nav-toggle');
@@ -585,7 +865,7 @@ function buildTopbar() {
   });
 
   session.append(trigger, menu);
-  bar.append(menuBtn, title, buildThemeToggle(), session);
+  bar.append(menuBtn, title, buildDensityToggle(), buildThemeToggle(), session);
   return bar;
 }
 
@@ -671,6 +951,18 @@ function buildApp() {
   });
   banner.append(retry);
 
+  const recoveryBanner = h('div', 'banner banner--warning banner--recovery');
+  recoveryBanner.hidden = true;
+  recoveryBanner.setAttribute('role', 'status');
+  recoveryBanner.append(h('span', 'banner-text', ''));
+  const recoveryDismiss = h('button', 'banner-retry', 'Dismiss');
+  recoveryDismiss.type = 'button';
+  recoveryDismiss.addEventListener('click', () => {
+    try { sessionStorage.setItem('recoveries.dismissed', recoveryBanner.dataset.sig || ''); } catch {}
+    recoveryBanner.hidden = true;
+  });
+  recoveryBanner.append(recoveryDismiss);
+
   const content = h('main', 'content');
   content.id = 'main';
   content.tabIndex = -1;
@@ -682,7 +974,7 @@ function buildApp() {
   backdrop.hidden = true;
   backdrop.addEventListener('click', closeNav);
 
-  mainCol.append(topbar, strip, banner, content);
+  mainCol.append(topbar, strip, banner, recoveryBanner, content);
   shell.append(skip, sidebar, mainCol, backdrop);
   return shell;
 }
@@ -835,13 +1127,14 @@ function showSetup() {
   root.append(node);
 }
 
-function showLogin(lockoutUntil) {
+function showLogin(lockoutUntil, banner) {
   teardownApp();
   clearAuth();
   const root = document.getElementById('app');
   const node = renderAuth({
     mode: 'login',
     lockoutUntil: Number.isFinite(lockoutUntil) ? lockoutUntil : undefined,
+    banner: banner || undefined,
     onAuthed: () => { clearAuth(); mountApp(); },
     onNeedsSetup: showSetup,
   });
@@ -885,6 +1178,11 @@ async function boot() {
     return;
   }
 
+  if (status.corrupt) {
+    showLogin(undefined, status.error || 'admin.json is unreadable; admin auth is disabled until it is restored or removed.');
+    return;
+  }
+
   if (status.lockout && Number.isFinite(status.lockout.until)) {
     showLogin(status.lockout.until);
     return;
@@ -923,6 +1221,11 @@ onAuthFailure(() => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && appEl) {
+    e.preventDefault();
+    openCommandPalette();
+    return;
+  }
   if (e.key === 'Escape' && appEl) {
     const trigger = appEl.querySelector('.session-trigger');
     const menu = appEl.querySelector('.session-menu');

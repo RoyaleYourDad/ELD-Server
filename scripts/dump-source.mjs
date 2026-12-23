@@ -34,7 +34,13 @@ function walk(dir, prefix) {
   for (const entry of entries) {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
+      // Skip root-level data/, node_modules/, .git/, dist/, build/ only.
+      // Nested folders named data/ (such as public/data/) are real source.
+      const rootLevel = prefix === '';
+      if (rootLevel && SKIP_DIRS.has(entry.name)) continue;
+      if (entry.name === 'node_modules' || entry.name === '.git') continue;
+      // Build artifact (npm run build:ui); regenerate, not source.
+      if (rel === 'public/vendor') continue;
       walk(path.join(dir, entry.name), rel);
     } else if (entry.isFile() && include(entry.name)) {
       rels.push(rel);

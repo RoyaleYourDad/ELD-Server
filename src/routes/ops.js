@@ -125,8 +125,6 @@ async function probeToken(email, fetchImpl) {
   };
 }
 
-let fetchImpl;
-
 const emit = (req, event, data) => {
   try {
     bus.emit(event, data);
@@ -155,9 +153,20 @@ const applyRestore = async (plan, req) => {
   }
 
   const marksPlan = [];
+  let marksSkipped = 0;
   for (const [email, bucket] of Object.entries(plan.marks || {})) {
-    if (!bucket || typeof bucket !== 'object') continue;
-    if (!registry.EMAIL_RE.test(email)) continue;
+    if (!bucket || typeof bucket !== 'object') {
+      marksSkipped += 1;
+      continue;
+    }
+    // Same key rule as routes/marks.js validBucketKey: plain emails and
+    // zms:<email> buckets are both valid.
+    const rawKey = String(email || '').trim().toLowerCase();
+    const identity = marks.bucketIdentity(rawKey);
+    if (!rawKey || rawKey.length > 260 || !identity.email || !registry.EMAIL_RE.test(identity.email) || identity.email.length > 254) {
+      marksSkipped += 1;
+      continue;
+    }
     const checked = marks.validateMarks(bucket.marks || {});
     if (!checked.ok) {
       throw new Error(`Backup marks for ${email} failed validation: ${checked.error}`);
@@ -235,6 +244,7 @@ const applyRestore = async (plan, req) => {
   return {
     configRevision: saved ? saved.revision : null,
     marks: marksApplied,
+    marksSkipped,
     tools: toolsRestored,
     historyLimitations,
   };
@@ -345,6 +355,7 @@ router.post('/api/backups/:name/restore', requireServerAdminApi, ...jsonBody('64
       summary: {
         configRevision: result.applied ? result.applied.configRevision : null,
         marks: result.applied ? result.applied.marks.length : 0,
+        marksSkipped: result.applied && Number.isFinite(result.applied.marksSkipped) ? result.applied.marksSkipped : 0,
         tools: result.applied && result.applied.tools ? result.applied.tools.count : 0,
         historyLimitations: result.applied ? result.applied.historyLimitations : [],
       },
@@ -354,7 +365,9 @@ router.post('/api/backups/:name/restore', requireServerAdminApi, ...jsonBody('64
   res.json(result);
 });
 
-router.post('/api/backups/import', requireServerAdminApi, ...jsonBody('5mb'), async (req, res) => {
+// Backups embed full tool sources and marks, so this route accepts much larger
+// bodies than other routes. Memory tradeoff: JSON parsing holds the whole body.
+router.post('/api/backups/import', requireServerAdminApi, ...jsonBody('64mb'), async (req, res) => {
   const body = req.body || {};
   const bundle = body.bundle;
   const confirm = body.confirm === true;
@@ -399,6 +412,7 @@ router.post('/api/backups/import', requireServerAdminApi, ...jsonBody('5mb'), as
     summary: {
       configRevision: applied.configRevision,
       marks: applied.marks.length,
+      marksSkipped: applied.marksSkipped || 0,
       tools: applied.tools ? applied.tools.count : 0,
       historyLimitations: applied.historyLimitations,
       saved: saved.ok === true,
@@ -522,7 +536,7 @@ router.post('/api/registry/test/:email', requireServerAdminApi, ...jsonBody('64k
     return res.status(400).json({ ok: false, error: 'Invalid email.' });
   }
   const body = req.body || {};
-  const probe = await probeToken(email, fetchImpl);
+  const probe = await probeToken(email);
   let staleMarked = false;
   if (body.markStale === true && probe.body && probe.body.unauthorized === true) {
     const marked = registry.markStale(email);

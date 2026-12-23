@@ -39,7 +39,8 @@ function directoryHasEmail(email) {
 }
 
 function setSessionCookie(res, token) {
-  const secure = !!(res.req && res.req.secure);
+  const req = res.req;
+  const secure = !!(req && (req.secure && (Boolean(process.env.ELD_TRUST_PROXY) || req.socket && req.socket.encrypted)));
   res.setHeader(
     'Set-Cookie',
     `${ADMIN_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`
@@ -63,7 +64,7 @@ router.get('/api/admin/status', (req, res) => {
 router.post('/api/admin/setup', async (req, res) => {
   const password = req.body && req.body.password;
   const r = await adminStore.setPassword(password);
-  if (!r.ok) return res.status(400).json({ ok: false, error: r.error });
+  if (!r.ok) return res.status(r.conflict ? 409 : 400).json({ ok: false, error: r.error });
   const v = await adminStore.verifyPassword(password, loginMeta(req));
   if (!v.ok) {
     return res.status(201).json({

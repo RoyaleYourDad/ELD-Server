@@ -25,7 +25,6 @@ const SEGMENTS = [
 
 const SEGMENT_IDS = new Set(SEGMENTS.map((s) => s.id));
 const ALARMS_LIMIT = 1000;
-const ORPHAN_TTL = 30000;
 const EM_DASH = '\u2014';
 const ALARMS_VIEW = `marksAlarms:${JSON.stringify({ limit: ALARMS_LIMIT })}`;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -260,9 +259,6 @@ export default {
       || (SEGMENT_IDS.has(persisted.segment) ? persisted.segment : null)
       || (SEGMENT_IDS.has(segment) ? segment : 'directory');
     const selection = { directory: new Set() };
-    const orphanCache = new Map();
-    let orphanError = null;
-    let orphanBusy = null;
     let disposed = false;
 
     const alarmsView = () => store.state.views[ALARMS_VIEW] || null;
@@ -283,39 +279,18 @@ export default {
     }
 
 
-    async function orphanSetFor(bucketRows) {
-      const now = Date.now();
+    // One status request already carries orphanDrivers per bucket. No N+1 detail fetches.
+    function orphanEmailSet() {
       const set = new Set();
-      let anyFailed = false;
-      for (const row of bucketRows) {
-        const email = row && row.email;
-        if (!email) continue;
-        let cached = orphanCache.get(email);
-        if (!cached || now - cached.at > ORPHAN_TTL) {
-          try {
-            const detail = await store.actions.marks.loadDetail(email);
-            const orphan = Array.isArray(detail.rows) && detail.rows.some((r) => r.orphan === true);
-            cached = { at: Date.now(), orphan };
-            orphanCache.set(email, cached);
-          } catch {
-            anyFailed = true;
-            cached = cached || { at: Date.now(), orphan: false };
-          }
+      for (const row of store.state.marks.rows || []) {
+        if (!row || !(Number(row.orphanDrivers) > 0)) continue;
+        if (row.employeeEmail) set.add(String(row.employeeEmail).toLowerCase());
+        if (row.email) {
+          const key = String(row.email).toLowerCase();
+          set.add(key.startsWith('zms:') ? key.slice(4) : key);
         }
-        if (cached.orphan) set.add(email);
       }
-      if (anyFailed) throw new Error("Couldn't evaluate orphans.");
       return set;
-    }
-
-    async function ensureOrphans() {
-      if (orphanBusy) return orphanBusy;
-      const rows = store.state.marks.rows || [];
-      orphanBusy = orphanSetFor(rows)
-        .then((set) => { orphanError = null; return set; })
-        .catch((err) => { orphanError = errMessage(err); return null; })
-        .finally(() => { orphanBusy = null; });
-      return orphanBusy;
     }
 
 
@@ -407,13 +382,17 @@ export default {
         const employees = s.config.employees || [];
         const byMarks = marksMap();
         const alarms = alarmEmailSet();
+        const orphanEmails = orphanEmailSet();
         const state = dirBar ? dirBar.getState() : { search: cache.search, filters: cache.filters };
         const filters = state.filters || {};
         const search = state.search || '';
         return employees
           .filter((emp) => searchMatch(search, [emp.name, emp.operatorId, emp.internalId, emp.email, emp.zmsEmail]))
           .filter((emp) => !filters.alarmsOnly || (emp.email && alarms && alarms.has(emp.email)))
-          .filter((emp) => !filters.orphansOnly || (emp.email && orphanCache.get(emp.email) && orphanCache.get(emp.email).orphan))
+          .filter((emp) => !filters.orphansOnly || (
+            (emp.email && orphanEmails.has(String(emp.email).toLowerCase())) ||
+            (emp.zmsEmail && orphanEmails.has(String(emp.zmsEmail).toLowerCase()))
+          ))
           .map((emp) => {
             const opKey = emp.operatorId != null && String(emp.operatorId).trim()
               ? 'op:' + String(emp.operatorId).trim()
@@ -526,7 +505,7 @@ export default {
         active = 'marks';
         mem.marks.filters = { ...(mem.marks.filters || {}), orphansOnly: true, alarmsOnly: false };
         saveState();
-        ensureOrphans().then(() => render());
+        render();
       });
       if (join) view.appendChild(join);
       const s0 = store.state;
@@ -556,7 +535,6 @@ export default {
             type: 'toggle',
             label: 'Orphans only',
             checked: !!cache.filters.orphansOnly,
-            title: orphanError ? "Couldn't evaluate orphans." : undefined,
           },
         ],
         actions: [
@@ -582,7 +560,6 @@ export default {
         onRowClick: (row) => { if (row.email) openPerson(row.email, row, 'overview'); },
         onSelectionChange: (ids) => {
           selection.directory = new Set(ids);
-          bar.el.hidden = ids.length > 0;
         },
         onSortChange: (sort) => { cache.sort = sort; saveState(); },
         loading: 'first',
@@ -594,9 +571,7 @@ export default {
       });
       table.el.querySelector('.ui-table')?.classList.add('people-table--directory');
 
-      bar.el.hidden = selection.directory.size > 0;
       view.append(bar.el, table.el);
-      if (orphanError) view.appendChild(el('div', { class: 'people-muted', text: orphanError }));
 
       function paintCount() {
         const employees = store.state.config.employees || [];
@@ -625,15 +600,7 @@ export default {
         cache.search = st.search;
         cache.filters = { ...st.filters };
         saveState();
-        const paint = () => apply();
-        if (cache.filters.orphansOnly && orphanError == null) {
-          ensureOrphans().then(() => {
-            if (orphanError) {
-              view.appendChild(el('div', { class: 'people-err', text: orphanError }));
-            }
-            paint();
-          });
-        } else paint();
+        apply();
       }
 
       apply();
@@ -644,7 +611,6 @@ export default {
           active, s.config.employees, s.marks.rows, alarmsView(),
           s.ui.loaded.employees ? 1 : 0,
           s.ui.errors.employees ? 'e' : '', s.ui.errors.marks ? 'k' : '',
-          orphanError ? 'o' : '',
           `${st.search || ''}\u0001${JSON.stringify(st.filters || {})}`,
         ];
       }
@@ -669,7 +635,7 @@ export default {
         const alarmView = alarmsView();
         return source
           .filter((row) => !filters.alarmsOnly || (alarms && alarms.has(row.email)))
-          .filter((row) => !filters.orphansOnly || (orphanCache.get(row.email) && orphanCache.get(row.email).orphan))
+          .filter((row) => !filters.orphansOnly || Number(row.orphanDrivers) > 0)
           .map((row) => ({
             ...row,
             source: row.source === 'zms' ? 'zms' : 'rtelogs',
@@ -730,7 +696,7 @@ export default {
       const join = joinLine(() => {
         mem.marks.filters = { ...(mem.marks.filters || {}), orphansOnly: true, alarmsOnly: false };
         saveState();
-        ensureOrphans().then(() => render());
+        render();
       });
       if (join) view.appendChild(join);
       if (store.state.ui.errors.marks) {
@@ -749,7 +715,6 @@ export default {
             type: 'toggle',
             label: 'Orphans only',
             checked: !!cache.filters.orphansOnly,
-            title: orphanError ? "Couldn't evaluate orphans." : undefined,
           },
         ],
         actions: [
@@ -795,13 +760,7 @@ export default {
         const st = bar.getState();
         cache.filters = { ...st.filters };
         saveState();
-        const paint = () => apply();
-        if (cache.filters.orphansOnly && !orphanError) {
-          ensureOrphans().then(() => {
-            if (orphanError) view.appendChild(el('div', { class: 'people-err', text: orphanError }));
-            paint();
-          });
-        } else paint();
+        apply();
       }
 
       view.append(bar.el, table.el);
@@ -833,7 +792,7 @@ export default {
         const st = marksBar ? marksBar.getState() : { filters: cache.filters };
         return [active, s.marks.rows, alarmsView(), s.marks.totals,
           s.ui.loaded.marks ? 1 : 0, s.ui.errors.marks ? 'k' : '',
-          orphanError ? 'o' : '', JSON.stringify(st.filters || {})];
+          JSON.stringify(st.filters || {})];
       }
       function refresh() {
         apply();

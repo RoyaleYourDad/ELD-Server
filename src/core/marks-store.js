@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { DATA_DIR } = require('./paths');
+const recoveries = require('./recoveries');
 const auditStore = require('./audit-store');
 // Legacy single-file store. On load it is migrated into MARKS_DIR (one JSON per
 // employee bucket) and moved to backups/ so nothing is lost.
@@ -305,6 +306,7 @@ function load() {
       try {
         fs.renameSync(full, backup);
         console.error(`[marks] ${name} was unreadable (${e.message}); moved to ${path.basename(backup)}`);
+        recoveries.record({ file: `location-marks/${name}`, reason: e.message });
       } catch {}
     }
   }
@@ -762,8 +764,22 @@ function pruneMarksOlderThan(days = MARK_RETENTION_DAYS, { dryRun = false, by = 
 }
 
 
+function orphanDriverCount(marksObj, bucketSource, index) {
+  let count = 0;
+  for (const [markKey, driverBucket] of Object.entries(marksObj || {})) {
+    if (!isPlainObject(driverBucket)) continue;
+    const items = Object.keys(driverBucket).filter((k) => k !== '__meta');
+    if (!items.length) continue;
+    const norm = normalizeDriverKey(markKey);
+    if (norm.source === 'zms' || bucketSource === 'zms') continue;
+    if (!index.get(norm.normalized)) count += 1;
+  }
+  return count;
+}
+
 function statusRows(employees) {
   const store = load();
+  const index = loadDriverIndex();
 
   const rows = [];
   for (const [bucketKey, bucket] of Object.entries(store)) {
@@ -787,6 +803,7 @@ function statusRows(employees) {
       ageDays: updatedAtMs ? Math.max(0, Math.floor((Date.now() - updatedAtMs) / 86400000)) : null,
       bytes: JSON.stringify(bucket.marks || {}).length,
       staleDrivers: staleDriverCount(bucket.marks),
+      orphanDrivers: orphanDriverCount(bucket.marks, identity.source, index),
       historyCount: bucket.history.length,
       lastAction: last ? { action: last.action, by: last.by, at: last.at } : null,
       trend: bucket.history.slice(-20).map((h) => (Number.isFinite(h.markCount) ? h.markCount : 0)),

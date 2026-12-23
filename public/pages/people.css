@@ -225,31 +225,12 @@
   min-width: 0;
 }
 
-[data-page="people"] .ui-table col {
-  width: auto !important;
-}
 [data-page="people"] .people-table--directory {
   min-width: 880px;
 }
-[data-page="people"] .people-table--directory col:nth-child(1) { width: 3% !important; }
-[data-page="people"] .people-table--directory col:nth-child(2) { width: 18% !important; }
-[data-page="people"] .people-table--directory col:nth-child(3) { width: 9% !important; }
-[data-page="people"] .people-table--directory col:nth-child(4) { width: 9% !important; }
-[data-page="people"] .people-table--directory col:nth-child(5) { width: 21% !important; }
-[data-page="people"] .people-table--directory col:nth-child(6) { width: 20% !important; }
-[data-page="people"] .people-table--directory col:nth-child(7) { width: 8% !important; }
-[data-page="people"] .people-table--directory col:nth-child(8) { width: 11% !important; }
 [data-page="people"] .people-table--marks {
   min-width: 960px;
 }
-[data-page="people"] .people-table--marks col:nth-child(1) { width: 29% !important; }
-[data-page="people"] .people-table--marks col:nth-child(2) { width: 10% !important; }
-[data-page="people"] .people-table--marks col:nth-child(3) { width: 8% !important; }
-[data-page="people"] .people-table--marks col:nth-child(4) { width: 8% !important; }
-[data-page="people"] .people-table--marks col:nth-child(5) { width: 8% !important; }
-[data-page="people"] .people-table--marks col:nth-child(6) { width: 8% !important; }
-[data-page="people"] .people-table--marks col:nth-child(7) { width: 14% !important; }
-[data-page="people"] .people-table--marks col:nth-child(8) { width: 14% !important; }
 [data-page="people"] .ui-table-scroll {
   max-height: none;
 }

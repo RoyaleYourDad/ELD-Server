@@ -18,195 +18,6 @@ import {
 import { store } from '../data/store.js';
 import { buildReferencePanel, ARRAY_VARS } from './content-reference.js';
 
-const PAGE_CSS = `
-.content-segments {
-  display: flex;
-  gap: var(--sp-4);
-  height: var(--h-segment);
-  border-bottom: var(--bw) solid var(--c-border);
-}
-.content-segment {
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-bottom: var(--bw) solid transparent;
-  background: transparent;
-  color: var(--c-text-2);
-  font-size: var(--fs-2);
-  line-height: var(--lh);
-  cursor: pointer;
-}
-.content-segment:hover { color: var(--c-text-1); }
-.content-segment:focus-visible {
-  outline: none;
-  box-shadow: var(--ring);
-  border-radius: var(--r-control);
-}
-.content-segment.is-active {
-  color: var(--c-text-1);
-  font-weight: var(--fw-medium);
-  border-bottom-color: var(--c-text-1);
-}
-.content-split {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-6);
-  margin-top: var(--sp-3);
-}
-.content-list {
-  flex: none;
-  width: var(--w-list);
-  border: var(--bw) solid var(--c-border);
-  border-radius: var(--r-panel);
-  background: var(--c-surface);
-  overflow: hidden;
-}
-.content-list-item {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: var(--sp-12);
-  padding: 0 var(--sp-2) 0 var(--sp-3);
-  border-bottom: var(--bw) solid var(--c-border);
-}
-.content-list-item:last-child { border-bottom: 0; }
-.content-list-item.is-selected { background: var(--c-selected); }
-.content-list-select {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: var(--sp-0);
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-.content-list-select:focus-visible {
-  outline: none;
-  box-shadow: var(--ring);
-  border-radius: var(--r-control);
-}
-.content-list-name {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-2);
-  font-weight: var(--fw-medium);
-  color: var(--c-text-1);
-}
-.content-list-id {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--fs-1);
-  color: var(--c-text-2);
-}
-.content-editor {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: calc(var(--w-modal) * 1.5);
-  border: var(--bw) solid var(--c-border);
-  border-radius: var(--r-panel);
-  background: var(--c-surface);
-}
-.content-editor-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-}
-.content-editor-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-.content-editor-title {
-  font-size: var(--fs-3);
-  font-weight: var(--fw-medium);
-  color: var(--c-text-1);
-}
-.content-mono {
-  font-family: var(--font-mono);
-  font-size: var(--fs-1);
-  color: var(--c-text-2);
-}
-.content-editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  border-top: var(--bw) solid var(--c-border);
-}
-.content-preview {
-  margin: 0;
-  padding: var(--sp-3);
-  border: var(--bw) solid var(--c-border);
-  border-radius: var(--r-control);
-  background: var(--c-canvas);
-  color: var(--c-text-1);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2);
-  line-height: var(--lh);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  min-height: var(--sp-12);
-}
-.content-caption {
-  font-size: var(--fs-1);
-  color: var(--c-text-2);
-}
-.content-usage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-2);
-  font-size: var(--fs-2);
-  color: var(--c-text-2);
-}
-.content-usage summary { cursor: pointer; color: var(--c-text-2); }
-.content-usage summary:focus-visible {
-  outline: none;
-  box-shadow: var(--ring);
-  border-radius: var(--r-control);
-}
-.content-usage-list {
-  margin: var(--sp-1) 0 0;
-  padding-left: var(--sp-4);
-  font-size: var(--fs-1);
-  color: var(--c-text-2);
-}
-.content-link {
-  color: var(--c-link);
-  text-decoration: none;
-}
-.content-link:hover { text-decoration: underline; }
-.content-drag {
-  cursor: grab;
-  touch-action: none;
-}
-.content-drag:active { cursor: grabbing; }
-.content-empty {
-  padding: var(--sp-6);
-  font-size: var(--fs-2);
-  color: var(--c-text-2);
-}
-.content-main-select {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-`;
-
 const clone = (value) => {
   if (value == null) return value;
   try {
@@ -278,7 +89,112 @@ export default {
       focusHandleId: null,
       retryTimer: null,
       dirtyHook: null,
+      draftStamp: null,
+      draftInit: false,
     };
+
+    const DRAFT_NEW = 'draft:template:__new__';
+    let draftTimer = null;
+    let draftBanner = null;
+
+    function draftKeyFor(form) {
+      if (s.creating) return DRAFT_NEW;
+      const id = s.creating ? null : ((form || s.form) && (form || s.form).id);
+      return id ? `draft:template:${id}` : null;
+    }
+
+    function readDraft(key) {
+      if (!key) return null;
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || !parsed.form || typeof parsed.at !== 'number') return null;
+        return parsed;
+      } catch {
+        return null;
+      }
+    }
+
+    function clearDraft(key) {
+      if (key) {
+        try { localStorage.removeItem(key); } catch {   }
+      }
+      if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
+      if (!key || key === draftKeyFor()) {
+        s.draftStamp = null;
+        paintDraftBanner();
+      }
+    }
+
+    function saveDraftNow() {
+      draftTimer = null;
+      if (!s.dirty || !s.form) return;
+      const key = draftKeyFor();
+      if (!key) return;
+      try {
+        localStorage.setItem(key, JSON.stringify({ at: Date.now(), form: s.form }));
+      } catch {   }
+    }
+
+    function applyDraft(base) {
+      const key = draftKeyFor();
+      s.draftStamp = null;
+      if (!key) return;
+      const stored = readDraft(key);
+      if (!stored) return;
+      const form = { ...base, ...stored.form };
+      if (JSON.stringify(form) === JSON.stringify(base)) {
+        clearDraft(key);
+        return;
+      }
+      const tmpl = s.creating ? null : selectedTemplate();
+      const serverAt = tmpl && tmpl.updatedAt ? Date.parse(tmpl.updatedAt) : 0;
+      if (serverAt && stored.at <= serverAt) {
+        clearDraft(key);
+        return;
+      }
+      s.form = form;
+      s.dirty = true;
+      s.draftStamp = stored.at;
+    }
+
+    function relDraftTime(at) {
+      const diff = Math.max(0, Date.now() - at);
+      const min = Math.floor(diff / 60000);
+      if (min < 1) return 'just now';
+      if (min < 60) return `${min} minute${min === 1 ? '' : 's'} ago`;
+      const hr = Math.floor(min / 60);
+      if (hr < 24) return `${hr} hour${hr === 1 ? '' : 's'} ago`;
+      const days = Math.floor(hr / 24);
+      return `${days} day${days === 1 ? '' : 's'} ago`;
+    }
+
+    function paintDraftBanner() {
+      if (!draftBanner) return;
+      draftBanner.replaceChildren();
+      if (!s.draftStamp || s.segment !== 'templates') {
+        draftBanner.hidden = true;
+        return;
+      }
+      draftBanner.hidden = false;
+      const text = document.createElement('span');
+      text.textContent = `Draft from ${relDraftTime(s.draftStamp)} restored`;
+      const discard = button('Discard', {
+        variant: 'ghost',
+        onClick: () => {
+          if (!alive) return;
+          clearDraft(draftKeyFor());
+          s.form = s.creating ? emptyForm() : baseFormFor(selectedTemplate());
+          s.dirty = false;
+          s.inlineError = null;
+          renderEditor();
+          paintDraftBanner();
+          renderTemplateList();
+        },
+      });
+      draftBanner.append(text, discard);
+    }
 
     let templateBar = null;
     let listHost = null;
@@ -335,6 +251,19 @@ export default {
       s.dirty = JSON.stringify(s.form) !== JSON.stringify(base);
       const hook = s.dirtyHook;
       if (hook) hook(s.dirty);
+      if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
+      if (s.dirty) {
+        draftTimer = setTimeout(saveDraftNow, 500);
+      } else {
+        const key = draftKeyFor();
+        if (key) {
+          try { localStorage.removeItem(key); } catch {   }
+        }
+        if (s.draftStamp) {
+          s.draftStamp = null;
+          paintDraftBanner();
+        }
+      }
     }
 
     function persist() {
@@ -599,12 +528,14 @@ export default {
           destructive: true,
         });
         if (!alive || !ok) return;
+        clearDraft(draftKeyFor());
       }
       if (s.creating) s.creating = false;
       s.dirty = false;
       s.inlineError = null;
       s.selectedId = id;
       s.form = baseFormFor(s.templates.find((t) => t.id === id));
+      applyDraft(s.form);
       persist();
       renderTemplates();
     }
@@ -618,11 +549,13 @@ export default {
           destructive: true,
         }).then((ok) => {
           if (!alive || !ok) return;
+          clearDraft(draftKeyFor());
           s.creating = true;
           s.selectedId = null;
           s.dirty = false;
           s.inlineError = null;
           s.form = emptyForm();
+          applyDraft(s.form);
           persist();
           renderTemplates();
           const first = editorHost && editorHost.querySelector('input');
@@ -635,6 +568,7 @@ export default {
       s.dirty = false;
       s.inlineError = null;
       s.form = emptyForm();
+      applyDraft(s.form);
       persist();
       renderTemplates();
       const first = editorHost && editorHost.querySelector('input');
@@ -658,10 +592,17 @@ export default {
         muted.className = 'content-empty';
         muted.textContent = 'Select a template or create one.';
         editorHost.appendChild(muted);
+        paintDraftBanner();
         return;
       }
 
       if (!s.form) s.form = s.creating ? emptyForm() : baseFormFor(selectedTemplate());
+      if (!s.draftInit) {
+        s.draftInit = true;
+        const base = s.creating ? emptyForm() : baseFormFor(selectedTemplate());
+        if (s.form && JSON.stringify(s.form) === JSON.stringify(base)) applyDraft(base);
+      }
+      paintDraftBanner();
 
       const template = selectedTemplate();
       const body = document.createElement('div');
@@ -896,6 +837,7 @@ export default {
         disabled: !s.dirty,
         title: !s.dirty ? 'No changes to revert.' : undefined,
         onClick: () => {
+          clearDraft(draftKeyFor());
           s.form = s.creating ? emptyForm() : baseFormFor(selectedTemplate());
           s.inlineError = null;
           s.dirty = false;
@@ -957,9 +899,17 @@ export default {
         });
         if (!alive) return;
         s.saveBusy = false;
+        clearDraft(draftKeyFor());
+        if (wasCreating) {
+          try { localStorage.removeItem(DRAFT_NEW); } catch {   }
+        }
         s.creating = false;
         s.selectedId = result && result.template ? result.template.id : s.form.id;
+        if (s.selectedId) {
+          try { localStorage.removeItem(`draft:template:${s.selectedId}`); } catch {   }
+        }
         s.dirty = false;
+        s.draftStamp = null;
         syncFromStore();
         s.form = baseFormFor(s.templates.find((t) => t.id === s.selectedId));
         renderTemplates();
@@ -1128,6 +1078,7 @@ export default {
           });
           if (!alive) return;
           modal.close();
+          clearDraft(draftKeyFor(template));
           s.selectedId = null;
           s.form = null;
           s.dirty = false;
@@ -1620,12 +1571,13 @@ export default {
     const root = document.createElement('div');
     root.className = 'ui-page content-page';
     root.dataset.page = 'content';
-    const style = document.createElement('style');
-    style.textContent = PAGE_CSS;
     const host = document.createElement('div');
     host.dataset.contentHost = 'true';
     segmentBar = buildSegments();
-    root.append(style, segmentBar, host);
+    draftBanner = document.createElement('div');
+    draftBanner.className = 'ui-banner content-draft-banner';
+    draftBanner.hidden = true;
+    root.append(segmentBar, draftBanner, host);
 
     function render() {
       if (!alive) return;
@@ -1648,12 +1600,24 @@ export default {
 
     return {
       el: root,
+      canLeave: async () => {
+        if (!s.dirty) return true;
+        saveDraftNow();
+        return createConfirm({
+          title: `Discard unsaved changes to ${s.form && s.form.name ? s.form.name : 'this template'}?`,
+          message: 'Leaving this page discards the edits currently in the editor. A draft is kept locally so you can restore it when you come back.',
+          confirmLabel: 'Leave',
+          destructive: true,
+        });
+      },
       onEvent(event) {
         if (!alive || !event) return;
         if (event.type === 'config.changed') refreshQuietly();
       },
       unmount() {
         alive = false;
+        if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
+        if (s.dirty) saveDraftNow();
         disposeReference();
         if (s.retryTimer) {
           clearInterval(s.retryTimer);

@@ -218,6 +218,10 @@ async function killPid(pid) {
 }
 
 async function main() {
+  if (process.env.NODE_ENV === 'production' && !process.argv.includes('--force')) {
+    console.log('[free-port] NODE_ENV=production and no --force - not killing anything');
+    return 0;
+  }
   const inUse = await portInUse(PORT);
   if (!inUse) {
     console.log(`[free-port] :${PORT} already free`);

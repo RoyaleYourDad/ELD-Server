@@ -121,6 +121,11 @@ router.post('/api/registry/handoff', ...jsonBody('64kb'), async (req, res) => {
     return res.status(404).json({ ok: false, error: 'Unknown employee email.' });
   }
 
+  if (registry.otherOwnerOf(token, email)) {
+    auditRejectedHandoff(req, email, 'token-owned-by-other-email');
+    return res.status(409).json({ ok: false, error: 'This portal token is already registered to another employee.' });
+  }
+
   const now = Date.now();
   const existingEntry = registry.get(email);
   const sameToken = !!(existingEntry && existingEntry.token === token);
@@ -141,6 +146,12 @@ router.post('/api/registry/handoff', ...jsonBody('64kb'), async (req, res) => {
       auditRejectedHandoff(req, email, 'token-rejected');
       return res.status(400).json({ ok: false, error: 'token rejected' });
     }
+  }
+
+  // Checked again: another handoff may have landed while the probe was running.
+  if (registry.otherOwnerOf(token, email)) {
+    auditRejectedHandoff(req, email, 'token-owned-by-other-email');
+    return res.status(409).json({ ok: false, error: 'This portal token is already registered to another employee.' });
   }
 
   const hadToken = registry.hasAnyToken();

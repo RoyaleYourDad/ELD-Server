@@ -180,6 +180,14 @@ function get(email) {
   return r.tokens[String(email).toLowerCase()] || null;
 }
 
+// A portal token belongs to one person. Returns the other email that already
+// holds this token, or null.
+function otherOwnerOf(token, email) {
+  const key = String(email).toLowerCase();
+  const hit = Object.entries(load().tokens).find(([owner, t]) => owner !== key && t.token === token);
+  return hit ? hit[0] : null;
+}
+
 function prefer(email) {
   const r = load();
   if (email === null || email === undefined || email === '') {
@@ -228,6 +236,7 @@ module.exports = {
   pickToken,
   list,
   get,
+  otherOwnerOf,
   prefer,
   preferredEmail,
   removeEmail,

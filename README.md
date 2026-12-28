@@ -25,7 +25,9 @@ is public.
 
 Access model:
 
-- **Reads are public.** The extension vessel fetches `/api/tools`, `/tool-files/*`,
+- **Reads are public unless `ELD_ACCESS_KEY` is set.** Set it on any server reachable
+  from the internet, then enter the same key in the extension (hub -> Config server ->
+  Access key). Without a key, the extension vessel fetches `/api/tools`, `/tool-files/*`,
   `/api/config`, `/api/employees`, `/api/drivers-index` and marks without an account
   or device certificate. There is no device enrollment.
 - **Every write is admin-gated.** Creating, editing, importing or deleting tools,
@@ -91,6 +93,7 @@ environment.
 | `ELD_DATA_DIR` | `./data` | Where state is written (point this at a volume) |
 | `ELD_TLS_CERT`, `ELD_TLS_KEY` | - | Set both to serve HTTPS directly, no proxy needed |
 | `ELD_TRUST_PROXY` | off | Express `trust proxy` value; set it when behind a reverse proxy |
+| `ELD_ACCESS_KEY` | - | Shared key (16+ characters) required for all reads, marks and token handoff; only `/api/health` and admin sign-in stay open |
 | `ELD_HANDOFF_SECRET` | - | Optional shared secret for the portal token handoff |
 | `ELD_HANDOFF_TRUST` | off | `1` skips probing a handed-off token before storing it |
 | `ELD_MARKS_OPEN` | off | `1` disables the marks `x-lr-token` binding for one migration release; turn it off when every install has synced |
@@ -111,8 +114,15 @@ environment.
 | `POST/PUT/DELETE /api/tools*`, `PUT/POST /api/tools/:id/source`, config writes, imports, backups, restore, index rebuild | Admin session or admin token |
 | Admin console (`/ui/`) | Admin session |
 
+With `ELD_ACCESS_KEY` set, every "Public" row above also needs the `x-access-key` header
+or an admin session. ZMS marks sync requires the access key and a listed ZMS email,
+because ZMS tokens cannot be handed off.
+
 Known limitations, stated rather than hidden:
 
+- **Portal tokens do not name their owner.** The server rejects a token already
+  registered to another email, but it cannot prove who owns a token it has never seen.
+  Use `ELD_ACCESS_KEY` so only your own team can hand off tokens.
 - **One process per data directory.** There is no locking between processes.
 - **Plain HTTP by default.** Set `ELD_TLS_CERT`/`ELD_TLS_KEY`, or terminate TLS at a
   proxy and set `ELD_TRUST_PROXY`. Do not expose plain HTTP to the internet.

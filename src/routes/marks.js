@@ -10,6 +10,7 @@ const registry = require('../core/registry-store');
 const metrics = require('../core/metrics');
 const { createRateLimiter } = require('../core/rate-limit');
 const { jsonBody } = require('../middleware/access');
+const { hasValidKey } = require('../middleware/access-key');
 const { clientIp, auditActor, audit, isAdminAuthed, requireServerAdminApi } = require('../spine');
 
 const state = () => store.get();
@@ -70,7 +71,10 @@ function bindingOf(req) {
   }
   // Bind non-admin marks traffic to the handed-off portal token when a
   // registry entry exists. ELD_MARKS_OPEN=1 is the temporary escape hatch.
-  if (String(process.env.ELD_MARKS_OPEN || '') !== '1') {
+  // ZMS tokens cannot be handed off (the probe is Rtelogs-only), so ZMS marks
+  // need the shared access key plus an email listed in the directory.
+  const zmsByKey = lrSourceOf(req) === 'zms' && hasValidKey(req) && !!linkedEmployee(email, 'zms');
+  if (!zmsByKey && String(process.env.ELD_MARKS_OPEN || '') !== '1') {
     const entry = registry.get(email);
     if (!entry) {
       return { error: { status: 404, message: 'Unknown employee email.' } };

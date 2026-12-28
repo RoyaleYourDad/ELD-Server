@@ -50,6 +50,7 @@ function usage() {
       '  node scripts/tools.mjs push <folder> [--yes] [--server URL] [--password PW]',
       '',
       'Server: --server URL or env ELD_SERVER (default http://localhost:8787).',
+      'Access key: env ELD_ACCESS_KEY, when the server requires one.',
       'Password: --password PW, env ELD_ADMIN_PASSWORD, or prompt.',
       'Tool folder: tool.json (metadata + manifest) and files/ (all source files).',
     ].join('\n')
@@ -81,7 +82,9 @@ function ask(question) {
 }
 
 async function jsonRequest(url, options = {}) {
-  const res = await fetch(url, options);
+  const headers = { ...(options.headers || {}) };
+  if (process.env.ELD_ACCESS_KEY) headers['x-access-key'] = process.env.ELD_ACCESS_KEY;
+  const res = await fetch(url, { ...options, headers });
   const text = await res.text();
   let body = null;
   try {

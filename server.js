@@ -17,6 +17,8 @@ const backup = require('./src/core/backup');
 const marksStore = require('./src/core/marks-store');
 const crawler = require('./src/core/index-crawler');
 const adminStore = require('./src/core/admin-store');
+const accessKey = require('./src/middleware/access-key');
+const { isAdminAuthed } = require('./src/spine');
 
 const PORT = Number(process.env.PORT) || 8787;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -35,9 +37,8 @@ app.use(metrics.middleware());
 
 // Any Host header is accepted. The server may be reached through any custom
 // DNS name, proxy or port; access control lives on the admin password, not on
-// the URL it was reached through. Reads (config, tools source, marks by
-// e-mail) are public so the extension vessel can load them; every write is
-// admin-gated.
+// the URL it was reached through. Reads are public unless ELD_ACCESS_KEY is set;
+// every write is admin-gated.
 const PUBLIC_JSON_PATHS = new Set([
   '/api/admin/setup',
   '/api/admin/login',
@@ -80,6 +81,19 @@ app.use((req, res, next) => {
 });
 
 
+// Without "trust proxy" every proxied client shares one rate limit and one
+// login lockout, so point it out once.
+let proxyWarned = Boolean(TRUST_PROXY);
+app.use((req, res, next) => {
+  if (!proxyWarned && req.get('x-forwarded-for')) {
+    proxyWarned = true;
+    console.warn('[server] Requests arrive through a proxy but ELD_TRUST_PROXY is not set. All clients share one rate limit and login lockout. Set ELD_TRUST_PROXY=1 for one proxy.');
+  }
+  next();
+});
+
+app.use(accessKey.requireAccessKey(isAdminAuthed));
+
 app.use(require('./src/routes/admin'));
 app.use(require('./src/routes/tools'));
 app.use(require('./src/routes/employees'));
@@ -94,7 +108,6 @@ app.use(require('./src/routes/system'));
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const INDEX_HTML = path.join(PUBLIC_DIR, 'index.html');
-const { isAdminAuthed } = require('./src/spine');
 
 app.use('/ui', (req, res, next) => {
   let p = req.path;
@@ -149,6 +162,11 @@ app.use((err, req, res, next) => {
 
 
 function start() {
+  const accessKeyError = accessKey.configError();
+  if (accessKeyError) {
+    console.error(`[server] ${accessKeyError} Refusing to start.`);
+    process.exit(1);
+  }
   const TLS_CERT = process.env.ELD_TLS_CERT || '';
   const TLS_KEY = process.env.ELD_TLS_KEY || '';
   const useTls = Boolean(TLS_CERT && TLS_KEY);
@@ -186,6 +204,7 @@ function start() {
       }`
     );
     console.log(`  revision    ${c.revision}${c.updatedAt ? ` (updated ${c.updatedAt})` : ' (empty)'}`);
+    console.log(`  access key  ${process.env.ELD_ACCESS_KEY ? 'SET (reads need it)' : 'not set (reads are public)'}`);
     console.log(`  admin pw    ${adminStore.hasPassword() ? 'SET (write APIs gated)' : 'NOT SET — POST /api/admin/setup to set it'}`);
     console.log('');
 

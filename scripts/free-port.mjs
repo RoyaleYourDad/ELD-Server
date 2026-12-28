@@ -26,7 +26,13 @@ function run(cmd, args) {
   });
 }
 
-function portInUse(port) {
+// The server binds "::", which on Windows does not clash with a probe on
+// 0.0.0.0, so both addresses are checked.
+async function portInUse(port) {
+  return (await hostInUse(port, '0.0.0.0')) || (await hostInUse(port, '::'));
+}
+
+function hostInUse(port, host) {
   return new Promise((resolve) => {
     const srv = net.createServer();
     let settled = false;
@@ -45,7 +51,7 @@ function portInUse(port) {
     });
     srv.once('listening', () => finish(false));
     try {
-      srv.listen({ port, host: '0.0.0.0', exclusive: true });
+      srv.listen({ port, host, exclusive: true });
     } catch {
       finish(false);
     }

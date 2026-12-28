@@ -1,23 +1,21 @@
 {
   "name": "eld-tools-config-server",
-  "version": "1.0.0",
-  "description": "Config + driver-index server for the ELD Tools Hub extension.",
-  "type": "commonjs",
+  "version": "2.0.0",
+  "description": "Backend for the ELD Tools extension.",
+  "type": "module",
   "main": "server.js",
   "private": true,
   "scripts": {
-    "prestart": "node scripts/free-port.mjs && node scripts/build-ui.mjs && node scripts/check-encoding.mjs --warn",
-    "start": "node server.js",
-    "predev": "node scripts/free-port.mjs && node scripts/build-ui.mjs && node scripts/check-encoding.mjs --warn",
-    "dev": "node --watch server.js",
-    "build:ui": "node scripts/build-ui.mjs",
-    "free-port": "node scripts/free-port.mjs",
-    "seed": "node scripts/seed-employees.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "npm run build --silent && node --disable-warning=ExperimentalWarning server.js",
+    "prestart": "node scripts/free-port.mjs",
+    "dev": "npm run build --silent && node --disable-warning=ExperimentalWarning --watch server.js",
     "tools": "node scripts/tools.mjs",
+    "test": "node --test --test-reporter=spec test/server.test.mjs",
     "check:encoding": "node scripts/check-encoding.mjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

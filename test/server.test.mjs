@@ -1,0 +1,280 @@
+// npm test. Runs a real server on a spare port with a temporary folder.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { after, before } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { GOOD, startPortal, state as portal } from './fake-portal.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = 8841;
+const URL_ = `http://127.0.0.1:${PORT}`;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eld-test-'));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let child;
+let fake;
+let cookie = '';
+let output = '';
+
+const call = async (method, route, body, headers = {}) => {
+  const res = await fetch(URL_ + route, { method, redirect: 'manual', headers: { ...(body ? { 'content-type': 'application/json' } : {}), cookie, 'x-eld-admin': '1', ...headers }, body: body && JSON.stringify(body) });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch {}
+  return { status: res.status, headers: res.headers, json, text };
+};
+const good = async (...args) => {
+  const r = await call(...args);
+  assert.equal(r.status, 200, `${args[0]} ${args[1]}: ${r.text.slice(0, 200)}`);
+  return r.json;
+};
+const until = async (check, ms = 8000) => {
+  for (const end = Date.now() + ms; ;) {
+    const value = await check();
+    if (value) return value;
+    assert.ok(Date.now() < end, `waited too long for ${check}`);
+    await sleep(60);
+  }
+};
+const start = async () => {
+  child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { cwd: ROOT, env: { ...process.env, PORT, ELD_DATA_DIR: dir, ELD_ENV_FILE: path.join(dir, 'none'), ELD_PORTAL_URL: 'http://127.0.0.1:8842' } });
+  child.stdout.on('data', (d) => { output += d; });
+  child.stderr.on('data', (d) => { output += d; });
+  await until(() => fetch(`${URL_}/api/health`).then((r) => r.ok, () => false));
+};
+
+before(async () => {
+  fake = await startPortal(8842);
+  await start();
+});
+after(async () => {
+  child.kill();
+  fake.close();
+  await sleep(300);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const ANA = { 'x-lr-email': 'ana@test.example', 'x-lr-token': GOOD };
+const HOUR = 36e5;
+const finding = (code, at, more = {}) => ({ code, severity: 'high', title: code, message: `${code} happened`, at, ...more });
+const checkOf = (findings, from = Date.now() - 7 * 24 * HOUR, to = Date.now()) => ({ driver: { uid: 'c1-d0', firstName: 'First0', lastName: 'Last-c1' }, from, to, tz: 'America/Chicago', truck: '9', duty: [[from, to, 'off']], findings });
+
+test('first run: password, sign-in, sign-out', async () => {
+  assert.equal((await call('GET', '/api/admin/today')).status, 401);
+  assert.equal((await call('POST', '/api/admin/setup', { password: 'short' })).status, 400);
+  const made = await call('POST', '/api/admin/setup', { password: 'a long test password' });
+  cookie = made.headers.get('set-cookie').split(';')[0];
+  assert.match(made.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+  assert.equal((await call('POST', '/api/admin/setup', { password: 'another long password' })).status, 409);
+  await good('GET', '/api/admin/today');
+  assert.equal((await call('POST', '/api/admin/people', { name: 'X' }, { 'x-eld-admin': '' })).status, 403);
+  assert.equal((await call('GET', '/api/admin/today', undefined, { cookie: `admin_token=${'0'.repeat(64)}` })).status, 401);
+});
+
+test('five wrong passwords lock that address for a while', async () => {
+  for (let i = 0; i < 5; i += 1) assert.equal((await call('POST', '/api/admin/login', { password: 'wrong wrong wrong' })).status, 401);
+  const locked = await call('POST', '/api/admin/login', { password: 'a long test password' });
+  assert.equal(locked.status, 429);
+  assert.ok(Number(locked.headers.get('retry-after')) > 0);
+});
+
+test('people: rules, config for the extension, undo', async () => {
+  const before = await call('GET', '/api/config');
+  const { id } = await good('POST', '/api/admin/people', { name: 'Ana', operatorId: '101', email: 'ANA@test.example' });
+  assert.equal((await call('POST', '/api/admin/people', { name: 'Bob', email: 'ana@test.example' })).status, 409);
+  assert.equal((await call('POST', '/api/admin/people', { name: 'Bob', email: 'nope' })).status, 400);
+  assert.equal((await call('POST', '/api/admin/people', { rows: [{ name: 'Bob' }, { name: '' }] })).status, 400);
+  assert.equal((await good('GET', '/api/admin/team')).people.length, 1, 'a bad row must add nobody');
+  await good('POST', '/api/admin/people', { rows: [{ name: 'Bob', email: 'bob@test.example' }, { name: 'Cy', zmsEmail: 'cy@test.example' }] });
+  const config = await call('GET', '/api/config');
+  assert.notEqual(config.headers.get('etag'), before.headers.get('etag'));
+  assert.deepEqual(config.json.employees[0], { name: 'Ana', operatorId: '101', internalId: null, email: 'ana@test.example', zmsEmail: null });
+  assert.equal((await call('GET', '/api/config', undefined, { 'if-none-match': config.headers.get('etag') })).status, 304);
+
+  await good('PATCH', `/api/admin/people/${id}`, { operatorId: '102' });
+  await good('PATCH', `/api/admin/people/${id}`, { internalId: '7' });
+  let { log } = await good('GET', '/api/admin/log');
+  const change = log.find((l) => l.detail.includes('101 → 102'));
+  await good('POST', `/api/admin/log/${change.id}/undo`);
+  const ana = (await good('GET', '/api/admin/team')).people.find((p) => p.name === 'Ana');
+  assert.equal(ana.operatorId, '101');
+  assert.equal(ana.internalId, '7', 'undo must keep the later change');
+  assert.equal((await call('POST', `/api/admin/log/${change.id}/undo`)).status, 409);
+  await good('DELETE', `/api/admin/people/${id}`);
+  ({ log } = await good('GET', '/api/admin/log'));
+  await good('POST', `/api/admin/log/${log[0].id}/undo`);
+  assert.equal((await good('GET', '/api/config')).employees.find((p) => p.name === 'Ana').internalId, '7');
+});
+
+test('sign-in handoff and the driver list', async () => {
+  const hand = (body) => call('POST', '/api/registry/handoff', body, { cookie: '' });
+  assert.equal((await hand({ email: 'x', token: GOOD })).status, 400);
+  assert.equal((await hand({ email: 'ana@test.example', token: 'short' })).status, 400);
+  assert.equal((await hand({ email: 'who@test.example', token: GOOD })).status, 404);
+  assert.equal((await hand({ email: 'ana@test.example', token: 'bad-token-0123456789' })).status, 400);
+  assert.equal((await call('GET', '/api/drivers-index')).status, 404);
+  assert.deepEqual((await hand({ email: 'ana@test.example', token: GOOD, host: 'dash' })).json, { ok: true });
+  assert.deepEqual((await hand({ email: 'ana@test.example', token: GOOD })).json, { ok: true, deduped: true });
+  assert.equal((await hand({ email: 'bob@test.example', token: GOOD })).status, 409);
+  const list = await until(async () => { const r = await call('GET', '/api/drivers-index'); return r.status === 200 && r; });
+  assert.equal(list.json.index.companies.length, 5);
+  assert.deepEqual(list.json.index.companies[1].dr[0], ['c1-d0', 'First0', 'Last-c1', 'c1.0', 'c10', null]);
+  assert.equal((await call('GET', '/api/drivers-index', undefined, { 'if-none-match': list.headers.get('etag') })).status, 304);
+  // A failed build keeps the list.
+  await until(async () => !(await good('GET', '/api/rtelogs-index/progress')).running);
+  portal.break = true;
+  await good('POST', '/api/admin/list');
+  await until(async () => (await good('GET', '/api/rtelogs-index/progress')).phase === 'error');
+  portal.break = false;
+  assert.equal((await call('GET', '/api/drivers-index')).json.index.companies.length, 5);
+});
+
+test('marks: who may, conflicts, rules', async () => {
+  assert.equal((await call('GET', '/api/lr/marks')).status, 400);
+  assert.equal((await call('GET', '/api/lr/marks', undefined, { ...ANA, 'x-lr-token': 'other-token-0123456789' })).status, 403);
+  assert.equal((await call('GET', '/api/lr/marks', undefined, { ...ANA, 'x-lr-email': 'bob@test.example' })).status, 404);
+  assert.deepEqual((await good('GET', '/api/lr/marks', undefined, ANA)).marks, {});
+  const marks = { 'c1-d0': { __meta: { at: 1, markKey: 'c1-d0' }, 'pickup:1:0': { s: 'ok', t: '1:00', ms: Date.now() }, 'shift:2:0': 'alarm' } };
+  assert.equal((await good('PUT', '/api/lr/marks', { marks, baseRevision: 0 }, ANA)).revision, 1);
+  assert.equal((await call('PUT', '/api/lr/marks', { marks }, ANA)).status, 409);
+  const stale = await call('PUT', '/api/lr/marks', { marks, baseRevision: 0 }, ANA);
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.serverRevision, 1);
+  assert.equal((await call('PUT', '/api/lr/marks', { marks: { d: { x: 'maybe' } }, baseRevision: 1 }, ANA)).status, 400);
+  const again = await call('GET', '/api/lr/marks', undefined, ANA);
+  assert.deepEqual(again.json.marks, marks);
+  assert.equal((await call('GET', '/api/lr/marks', undefined, { ...ANA, 'if-none-match': again.headers.get('etag') })).status, 304);
+  const { feed } = await good('GET', '/api/admin/today');
+  assert.deepEqual([feed[0].who, feed[0].kind, feed[0].n, feed[0].alarms, feed[0].driver], ['Ana', 'mark', 2, 1, 'First0 Last-c1']);
+});
+
+test('checks become problems, and fix themselves', async () => {
+  const at = new Date(Date.now() - 30 * HOUR).toISOString();
+  const at2 = new Date(Date.now() - 20 * HOUR).toISOString();
+  assert.equal((await call('POST', '/api/work/checks', checkOf([finding('EH-001', at)]))).status, 400, 'needs a person');
+  assert.equal((await call('POST', '/api/work/checks', { ...checkOf([]), findings: [{ code: '<b>', severity: 'high' }] }, ANA)).status, 400);
+  let r = await good('POST', '/api/work/checks', checkOf([finding('EH-001', at), finding('ODO-001', at2), finding('ODO-001', at2)]), ANA);
+  assert.deepEqual([r.found, r.added, r.fixed], [3, 3, 0]);
+  let { drivers, summary } = await good('GET', '/api/admin/today');
+  assert.equal(drivers.length, 1);
+  assert.equal(drivers[0].problems.length, 3);
+  assert.equal(summary.checked, 1);
+
+  const [first, second] = drivers[0].problems;
+  await good('PATCH', `/api/admin/problems/${second.id}`, { state: 'ignored' });
+  await good('PATCH', `/api/work/problems/${first.id}`, { take: true }, ANA);
+  r = await good('POST', '/api/work/checks', checkOf([finding('EH-001', at), finding('ODO-001', at2)]), ANA);
+  assert.deepEqual([r.added, r.fixed], [0, 1], 'the third is gone, the ignored one stays ignored');
+  ({ drivers } = await good('GET', '/api/admin/today'));
+  assert.deepEqual(drivers[0].problems.map((p) => p.code), ['EH-001']);
+  assert.ok(drivers[0].problems[0].takenBy);
+  // A window that does not cover the problem says nothing about it.
+  r = await good('POST', '/api/work/checks', checkOf([], Date.now() - 5 * HOUR), ANA);
+  assert.equal(r.fixed, 0);
+  r = await good('POST', '/api/work/checks', checkOf([]), ANA);
+  assert.equal(r.fixed, 1);
+  assert.equal((await good('GET', '/api/admin/today')).drivers.length, 0);
+  r = await good('POST', '/api/work/checks', checkOf([finding('EH-001', at)]), ANA);
+  assert.equal(r.added, 1, 'it came back');
+  const { driver } = await good('GET', '/api/admin/drivers/c1-d0');
+  assert.equal(driver.problems.filter((p) => p.state === 'open').length, 1);
+  assert.equal(driver.checks.length, 5);
+});
+
+test('notes are shared, and undo brings one back', async () => {
+  const r = await good('POST', '/api/work/drivers/c1-d0/notes', { body: ' Speaks little English ' }, ANA);
+  assert.deepEqual([r.notes[0].by, r.notes[0].body], ['Ana', 'Speaks little English']);
+  assert.equal((await call('POST', '/api/work/drivers/nobody/notes', { body: 'x' }, ANA)).status, 404);
+  await good('DELETE', `/api/admin/notes/${r.notes[0].id}`);
+  assert.equal((await good('GET', '/api/work/drivers/c1-d0', undefined, ANA)).notes.length, 0);
+  const { log } = await good('GET', '/api/admin/log');
+  await good('POST', `/api/admin/log/${log[0].id}/undo`);
+  assert.equal((await good('GET', '/api/work/drivers/c1-d0', undefined, ANA)).notes.length, 1);
+});
+
+test('the server checks drivers itself with the real rules', async () => {
+  const { sampleLog } = await import('../src/sample-log.js');
+  portal.logs = () => {
+    const log = sampleLog();
+    const n = log.logs.findIndex((l, i) => i > 6 && l.status === 'on');
+    for (const l of log.logs.slice(n)) l.engine_hours -= 100;
+    return log;
+  };
+  await good('POST', '/api/admin/checks', { drivers: ['c2-d0', 'c2-d1'] });
+  await until(async () => (await good('GET', '/api/admin/fleet')).queue.done === 2);
+  const { driver } = await good('GET', '/api/admin/drivers/c2-d0');
+  assert.ok(driver.problems.some((p) => p.code === 'EH-001'), JSON.stringify(driver.problems.map((p) => p.code)));
+  assert.ok(driver.problems.some((p) => p.code === 'CERT-001'));
+  assert.ok(driver.duty.length > 20);
+  // The same log without the mistake: the engine-hours problem closes.
+  portal.logs = null;
+  await good('POST', '/api/admin/checks', { drivers: ['c2-d0'] });
+  await until(async () => (await good('GET', '/api/admin/fleet')).queue.done === 1);
+  const after_ = (await good('GET', '/api/admin/drivers/c2-d0')).driver.problems.filter((p) => p.code === 'EH-001');
+  assert.ok(after_.length && after_.every((p) => p.state === 'fixed'));
+});
+
+test('copy templates: preview with the tool\'s own engine, rules, undo', async () => {
+  const p = await good('POST', '/api/admin/copy/preview', { body: 'Hi {{operator.fullName}} #{{vehicle.truckNumber}}', names: true });
+  assert.equal(p.text, 'Hi Sam Carter #207');
+  assert.ok(p.names.length > 50);
+  const { id } = await good('POST', '/api/admin/copy/templates', { name: 'T', body: 'one' });
+  let c = await good('GET', '/api/admin/copy');
+  assert.equal(c.buttons.at(-1).templateId, id, 'a new template gets a button');
+  assert.equal((await call('DELETE', `/api/admin/copy/templates/${id}`)).status, 409);
+  assert.equal((await call('PATCH', `/api/admin/copy/templates/${id}`, { body: 'two', baseBody: 'stale' })).status, 409);
+  await good('PATCH', `/api/admin/copy/templates/${id}`, { body: 'two', baseBody: 'one' });
+  await good('PUT', '/api/admin/copy/buttons', { ids: c.buttons.map((b) => b.id).reverse() });
+  await good('PUT', '/api/admin/copy/formats', { main: id });
+  const config = await good('GET', '/api/config');
+  assert.equal(config.templates.mainCopyTemplateId, id);
+  assert.equal(config.templates.dropdownButtons[0].templateId, id);
+  assert.equal((await call('PUT', '/api/admin/copy/formats', { timezone: { defaultTimeZone: 'Mars/Base' } })).status, 400);
+  const { log } = await good('GET', '/api/admin/log');
+  await good('POST', `/api/admin/log/${log[0].id}/undo`);
+  c = await good('GET', '/api/admin/copy');
+  assert.equal(c.main, 'driver-info');
+});
+
+test('tools: publish, conflict, roll back, pause', async () => {
+  const { tools } = await good('GET', '/api/admin/tools');
+  const review = tools.find((t) => t.id === 'review');
+  const { files, meta } = await good('GET', `/api/admin/tools/review/versions/${review.version}`);
+  const tool = { ...meta, files: { ...files, 'tools/review/review.js': `${files['tools/review/review.js']}\n// changed` } };
+  const check = async () => (await good('GET', '/api/tools/meta')).check;
+  const before_ = await check();
+  const broken = await call('POST', '/api/admin/tools', { tool: { ...meta, files: { ...files, 'tools/review/review.js': 'let a = ;' } }, base: review.version });
+  assert.equal(broken.status, 422);
+  assert.match(broken.json.error, /review\.js line 1/);
+  assert.equal((await good('POST', '/api/admin/tools', { tool, base: review.version, message: 'Test' })).version, review.version + 1);
+  assert.notEqual(await check(), before_);
+  assert.equal((await call('POST', '/api/admin/tools', { tool, base: review.version })).status, 409);
+  assert.match((await good('GET', '/api/tools/review')).tool.files['tools/review/review.js'], /\/\/ changed$/);
+  await good('POST', '/api/admin/tools/review/live', { version: review.version });
+  assert.doesNotMatch((await good('GET', '/api/tools/review')).tool.files['tools/review/review.js'], /\/\/ changed$/);
+  await good('POST', '/api/admin/tools/review/pause', { paused: true });
+  assert.deepEqual((await good('GET', '/api/tools/review')).tool.contentScripts, []);
+  assert.equal((await call('GET', '/api/tools/review/background-bundle')).text, '/* no background scripts */');
+  await good('POST', '/api/admin/tools/review/pause', { paused: false });
+  const bundle = await call('GET', '/api/tools/review/background-bundle');
+  assert.ok(bundle.text.length > 50000);
+  assert.match((await call('GET', '/api/tools/review/popup-bundle')).text, /__ELD_TOOL_ID__="review"/);
+  assert.equal((await call('GET', '/tool-files/review/tools/review/review.css')).status, 200);
+  assert.equal((await call('GET', '/tool-files/review/__proto__')).status, 404);
+});
+
+test('an expired sign-in is noticed, and data survives a restart', async () => {
+  portal.expired.add(GOOD);
+  await good('POST', '/api/admin/list');
+  await until(async () => (await good('GET', '/api/admin/team')).people.find((p) => p.name === 'Ana').portal.expired);
+  assert.equal((await call('POST', '/api/admin/checks', { everyone: true })).status, 409);
+  child.kill();
+  await sleep(400);
+  await start();
+  assert.equal((await good('GET', '/api/admin/team')).people.length, 3);
+  assert.equal((await good('GET', '/api/admin/server')).backups.length, 1);
+  assert.equal((await good('GET', '/api/work/drivers/c1-d0', undefined, ANA)).notes.length, 1);
+  assert.ok(!/Error|at .*\.js:/.test(output), output);
+});

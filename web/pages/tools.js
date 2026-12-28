@@ -10,7 +10,22 @@ let compare = null; // { version, file, before, after }
 let message = '';
 let busy = false;
 let search = '';
+let naming = false;
 const SETTINGS = 'tool.json';
+
+// What each tool is, in one sentence. Other tools show their own description.
+const EXPLAIN = {
+  'copy-info': 'Adds a Copy button to driver logs. One click copies a ready message with the driver\'s details.',
+  'fx-console': 'Finds any driver or company from any Rtelogs page: press Ctrl+Space and type a name.',
+  review: 'Adds a Review button to drivers. It lists the stops to verify on a map, and finds mistakes in the log.',
+  'check-locations': 'Shows a map wherever you work with a location. On Rtelogs, press M.',
+};
+const about = (t) => EXPLAIN[t.id] || t.meta.tagline || t.meta.description;
+async function turn(tool, on) {
+  if (!on && !(await ask(`Turn off ${tool.meta.name} for everyone?`, 'It stops on every computer within about 5 minutes, once the Rtelogs page is reloaded. You can turn it on again here any time.', 'Turn off'))) return draw();
+  await act(() => api('POST', `/tools/${tool.id}/pause`, { paused: !on }), `${tool.meta.name} is ${on ? 'on' : 'off'} for everyone.`, reload);
+}
+const onOff = (tool) => h('label', { class: 'onoff' }, h('span', { class: tool.paused ? 'badtext' : 'goodtext' }, tool.paused ? 'Off' : 'On'), h('input', { type: 'checkbox', role: 'switch', checked: !tool.paused, 'aria-label': `${tool.meta.name} for everyone`, onchange: (event) => turn(tool, event.target.checked) }));
 
 const changedFiles = () => (work ? [...new Set([...Object.keys(work.files), ...Object.keys(work.saved)])].filter((name) => work.files[name] !== work.saved[name]) : []);
 const dirty = () => changedFiles().length > 0;
@@ -106,32 +121,30 @@ function toolPage(tool) {
   const names = Object.keys(work.files).filter((name) => !words || name.toLowerCase().includes(words) || work.files[name].toLowerCase().includes(words)).sort();
   const live = versions.find((v) => v.version === tool.version);
   return [
-    h('p', { class: 'crumb' }, link('/tools', {}, 'Tools')),
-    h('div', { class: 'top' }, h('div', {}, h('h1', {}, tool.meta.name), h('p', { class: 'facts' }, h('span', { class: tool.paused ? 'badtext' : 'goodtext' }, tool.paused ? 'Paused for everyone' : 'Running for everyone'), h('span', {}, `Version ${tool.version}`), h('span', {}, `Live since ${ago(Date.parse(tool.stamp))}`))),
-      h('div', { class: 'actions' }, h('button', { type: 'button', onclick: async () => {
-        if (!tool.paused && !(await ask(`Pause ${tool.meta.name} for everyone?`, 'It stops on every computer within 5 minutes, after a page reload. Nobody has to do anything, and you can resume it here.', 'Pause'))) return;
-        act(() => api('POST', `/tools/${tool.id}/pause`, { paused: !tool.paused }), tool.paused ? 'Resumed.' : 'Paused.', reload);
-      } }, tool.paused ? 'Resume' : 'Pause for everyone'), h('button', { type: 'button', onclick: () => download(tool) }, 'Download'))),
-    h('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, [['versions', 'Versions', versions.length], ['files', 'Files', Object.keys(work.files).length]].map(([id, name, n]) => h('button', { type: 'button', key: id, 'aria-pressed': String(mode === id), onclick: () => { mode = id; draw(); } }, `${name} `, h('span', {}, n)))),
+    h('p', { class: 'crumb' }, link('/tools', {}, 'All tools')),
+    h('div', { class: 'top' }, h('div', {}, h('h1', {}, tool.meta.name), h('p', { class: 'lead' }, about(tool))),
+      h('div', { class: 'actions' }, onOff(tool), h('button', { type: 'button', onclick: () => download(tool) }, 'Save a copy'))),
+    h('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, [['versions', 'Updates', versions.length], ['files', 'Code', Object.keys(work.files).length]].map(([id, name, n]) => h('button', { type: 'button', key: id, 'aria-pressed': String(mode === id), onclick: () => { mode = id; draw(); } }, `${name} (${n})`))),
     mode === 'versions' ? h('ol', { class: 'versions', key: 'versions' }, versions.map((v) => h('li', { key: v.version, class: v.version === tool.version ? 'live' : null },
-      h('div', { class: 'vline' }, h('b', {}, v.version), h('div', {}, h('p', {}, v.note || 'No message'), h('p', { class: 'soft', title: full(v.at) }, `${ago(v.at)} by ${v.by}`)),
-        v.version === tool.version ? h('span', { class: 'tag' }, 'Live') : h('button', { type: 'button', onclick: async () => {
+      h('div', { class: 'vline' }, h('b', {}, `Version ${v.version}`), h('div', {}, h('p', {}, v.note || 'No description'), h('p', { class: 'soft', title: full(v.at) }, `${ago(v.at)} by ${v.by}`)),
+        v.version === tool.version ? h('span', { class: 'tag' }, 'Used now') : h('button', { type: 'button', onclick: async () => {
           const back = v.version < tool.version;
-          if (await ask(`${back ? 'Go back to' : 'Switch to'} version ${v.version}?`, `Everyone gets it within 5 minutes. Version ${tool.version} stays here, so you can switch again.`, back ? 'Go back' : 'Switch', false)) act(() => api('POST', `/tools/${tool.id}/live`, { version: v.version }), `Version ${v.version} is live.`, reload);
-        } }, v.version < tool.version ? 'Go back to this' : 'Make live')),
+          if (await ask(`${back ? 'Go back to' : 'Switch to'} version ${v.version}?`, `Everyone gets it within 5 minutes. Version ${tool.version} stays here, so you can switch again.`, back ? 'Go back' : 'Switch', false)) act(() => api('POST', `/tools/${tool.id}/live`, { version: v.version }), `Everyone gets version ${v.version} now.`, reload);
+        } }, v.version < tool.version ? 'Go back to this version' : 'Use this version')),
       v.changed.length > 0 && h('ul', { class: 'changed' }, v.changed.map((c) => h('li', { key: c.file }, h('button', { type: 'button', class: 'text', 'aria-expanded': String(compare?.version === v.version && compare.file === c.file), onclick: () => showChange(v.version, c.file) }, c.file), c.kind !== 'changed' && h('span', { class: 'soft' }, ` ${c.kind}`)))),
       compare?.version === v.version && h('div', { class: 'editor diff', key: compare.file, mount: mounted(() => ({ text: compare.after, before: compare.before, name: compare.name, readOnly: true })) }))))
       : h('div', { class: 'files', key: 'files' },
         h('div', { class: 'tree' }, h('input', { type: 'search', placeholder: 'Search in all files', 'aria-label': 'Search in all files', value: search, oninput: (event) => { search = event.target.value; draw(); } }),
           h('ul', {}, names.map((name) => h('li', { key: name }, h('button', { type: 'button', 'aria-pressed': String(file === name), class: changed.includes(name) ? 'edited' : null, title: name, onclick: () => { file = name; draw(); } }, h('span', {}, name.split('/').pop()), h('span', { class: 'soft' }, name.split('/').slice(0, -1).join('/')))))),
-          h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => {
-            const name = prompt('Path of the new file', file.includes('/') ? file.replace(/[^/]+$/, 'new.js') : 'new.js')?.trim();
-            if (!name) return;
+          h('div', { class: 'actions' }, naming ? h('form', { onsubmit: (event) => {
+            event.preventDefault();
+            const name = event.target.elements.path.value.trim();
             if (name in work.files) return toast('There already is a file with this name.', { bad: true });
             work.files[name] = '';
             file = name;
+            naming = false;
             draw();
-          } }, 'New file'), file !== SETTINGS && file in work.files && h('button', { type: 'button', class: 'quiet danger', onclick: () => { delete work.files[file]; file = SETTINGS; draw(); } }, 'Delete file'))),
+          } }, h('input', { name: 'path', required: true, init: file.includes('/') ? file.replace(/[^/]+$/, 'new.js') : 'new.js', 'aria-label': 'Path of the new file', mount: (node) => node.select() }), h('button', {}, 'Add'), h('button', { type: 'button', class: 'quiet', onclick: () => { naming = false; draw(); } }, 'Cancel')) : h('button', { type: 'button', onclick: () => { naming = true; draw(); } }, 'New file'), file !== SETTINGS && file in work.files && h('button', { type: 'button', class: 'quiet danger', onclick: () => { delete work.files[file]; file = SETTINGS; draw(); } }, 'Delete file'))),
         h('div', { class: 'code' }, h('div', { class: 'publish' }, dirty()
           ? [h('span', {}, `${plural(changed.length, 'file')} changed`), h('input', { type: 'text', placeholder: 'What did you change?', 'aria-label': 'What did you change?', value: message, maxlength: 300, oninput: (event) => { message = event.target.value; draw(); } }), h('button', { type: 'button', class: 'main', disabled: busy, onclick: publish }, busy ? 'Publishing…' : 'Publish'), h('button', { type: 'button', onclick: async () => { if (await ask('Throw away your changes?', `${plural(changed.length, 'file')} go back to the live version.`, 'Throw away')) { await openFiles(work.id, tool.version); draw(); } } }, 'Discard')]
           : h('span', { class: 'soft' }, file)),
@@ -148,11 +161,11 @@ function view() {
   const tool = data.find((t) => t.id === route.parts[0]);
   if (tool) return toolPage(tool);
   return [
-    h('div', { class: 'top' }, h('div', {}, h('h1', {}, 'Tools'), h('p', { class: 'facts' }, h('span', {}, 'Computers with the extension get changes within 5 minutes'))),
-      h('label', { class: 'button' }, 'Publish a tool file', h('input', { type: 'file', accept: '.json', class: 'away', onchange: upload }))),
-    h('ul', { class: 'toollist' }, data.map((t) => h('li', { key: t.id }, link(`/tools/${t.id}`, {}, icon(t.meta.icon, 26), h('div', {}, h('b', {}, t.meta.name), h('p', {}, t.meta.tagline)),
-      h('div', { class: 'end' }, h('span', { class: t.paused ? 'badtext' : 'goodtext' }, t.paused ? 'Paused' : 'Running'), h('span', { class: 'soft' }, `Version ${t.version}, `, when(t.at))))))),
+    h('div', { class: 'top' }, h('div', {}, h('h1', {}, 'Extension tools'), h('p', { class: 'lead' }, 'What the Chrome extension adds for your team. You can turn each one on or off for everyone. Computers follow within about 5 minutes, once the Rtelogs page is reloaded.')),
+      h('label', { class: 'button' }, 'Add a tool from a file', h('input', { type: 'file', accept: '.json', class: 'away', onchange: upload }))),
+    h('ul', { class: 'toollist card' }, data.map((t) => h('li', { key: t.id }, icon(t.meta.icon, 26),
+      h('div', {}, h('h2', {}, t.meta.name), h('p', {}, about(t)), h('p', { class: 'soft' }, 'Last updated ', when(Date.parse(t.stamp)), '. ', link(`/tools/${t.id}`, {}, 'Older versions and code'))), onOff(t)))),
   ];
 }
 
-export const tools = { id: 'tools', nav: '/tools', topics: ['tools'], title: () => data.find((t) => t.id === route.parts[0])?.meta.name || 'Tools', load, view, fresh: ([id]) => !data || (Boolean(id) && work?.id !== id) };
+export const tools = { id: 'tools', nav: '/tools', topics: ['tools'], title: () => data.find((t) => t.id === route.parts[0])?.meta.name || 'Extension tools', load, view, fresh: ([id]) => !data || (Boolean(id) && work?.id !== id) };

@@ -38,9 +38,9 @@ const newId = () => crypto.randomBytes(5).toString('hex');
 function cleanTemplate(input) {
   const name = String(input.name ?? '').trim().slice(0, 200);
   const body = String(input.body ?? '');
-  need(name, 'Give the template a name.');
-  need(body.trim(), 'The template is empty.');
-  need(body.length <= 200000, 'The template is too long.');
+  need(name, 'Give the message a name.');
+  need(body.trim(), 'The message is empty.');
+  need(body.length <= 200000, 'The message is too long.');
   return { name, body, description: String(input.description ?? '').trim().slice(0, 1000), enabled: input.enabled === false ? 0 : 1 };
 }
 
@@ -48,25 +48,25 @@ function cleanTemplate(input) {
 export function addTemplate(input, who) {
   const t = cleanTemplate(input);
   const id = newId();
-  save(who, 'Added template', t.name, 'templates', () => run('INSERT INTO templates VALUES (?, ?, ?, ?, ?, ?)', id, t.name, t.description, t.body, t.enabled, nextPosition('templates')));
+  save(who, 'Added copy message', t.name, 'templates', () => run('INSERT INTO templates VALUES (?, ?, ?, ?, ?, ?)', id, t.name, t.description, t.body, t.enabled, nextPosition('templates')));
   if (input.button !== false) addButton({ label: t.name, templateId: id }, who);
   return id;
 }
 
 export function changeTemplate(id, input, who) {
   const now = get('SELECT * FROM templates WHERE id = ?', id);
-  if (!now) throw new Oops(404, 'This template was removed.');
-  if (input.baseBody !== undefined && input.baseBody !== now.body) throw new Oops(409, 'Someone else changed this template. Copy your text, then reload.');
+  if (!now) throw new Oops(404, 'This message was removed.');
+  if (input.baseBody !== undefined && input.baseBody !== now.body) throw new Oops(409, 'Someone else changed this message. Copy your text, then reload.');
   const t = cleanTemplate({ ...now, enabled: now.enabled === 1, ...input });
-  save(who, 'Changed template', t.name, 'templates', () => run('UPDATE templates SET name = ?, description = ?, body = ?, enabled = ? WHERE id = ?', t.name, t.description, t.body, t.enabled, id));
+  save(who, 'Changed copy message', t.name, 'templates', () => run('UPDATE templates SET name = ?, description = ?, body = ?, enabled = ? WHERE id = ?', t.name, t.description, t.body, t.enabled, id));
 }
 
 export function removeTemplate(id, who) {
   const now = get('SELECT * FROM templates WHERE id = ?', id);
-  if (!now) throw new Oops(404, 'This template was already removed.');
+  if (!now) throw new Oops(404, 'This message was already removed.');
   const uses = all('SELECT label FROM buttons WHERE template_id = ?', id).map((b) => b.label);
   need(!uses.length, `Remove the button that uses it first: ${uses.join(', ')}.`, 409);
-  save(who, 'Removed template', now.name, 'templates', () => {
+  save(who, 'Removed copy message', now.name, 'templates', () => {
     run('DELETE FROM templates WHERE id = ?', id);
     if (copy().main === id) setMeta('copy', { ...copy(), main: null });
   });
@@ -77,7 +77,7 @@ function cleanButton(input) {
   need(label, 'Give the button a name.');
   const selector = String(input.selector ?? '').trim().slice(0, 500);
   if (input.templateId) {
-    need(get('SELECT 1 FROM templates WHERE id = ?', input.templateId), 'Pick a template for the button.');
+    need(get('SELECT 1 FROM templates WHERE id = ?', input.templateId), 'Pick a message for the button.');
     return { label, action: 'template-export', templateId: input.templateId, selector: null, enabled: input.enabled === false ? 0 : 1 };
   }
   need(selector, 'Pick what the button copies.');
@@ -87,7 +87,7 @@ function cleanButton(input) {
 export function addButton(input, who) {
   const b = cleanButton(input);
   const id = newId();
-  save(who, 'Added button', b.label, 'buttons', () => run('INSERT INTO buttons VALUES (?, ?, ?, ?, ?, ?, ?)', id, b.label, b.action, b.templateId, b.selector, b.enabled, nextPosition('buttons')));
+  save(who, 'Added to the Copy menu', b.label, 'buttons', () => run('INSERT INTO buttons VALUES (?, ?, ?, ?, ?, ?, ?)', id, b.label, b.action, b.templateId, b.selector, b.enabled, nextPosition('buttons')));
   return id;
 }
 
@@ -95,18 +95,18 @@ export function changeButton(id, input, who) {
   const now = get('SELECT * FROM buttons WHERE id = ?', id);
   if (!now) throw new Oops(404, 'This button was removed.');
   const b = cleanButton({ label: now.label, templateId: now.template_id, selector: now.selector, enabled: now.enabled === 1, ...input });
-  save(who, 'Changed button', b.label, 'buttons', () => run('UPDATE buttons SET label = ?, action = ?, template_id = ?, selector = ?, enabled = ? WHERE id = ?', b.label, b.action, b.templateId, b.selector, b.enabled, id));
+  save(who, 'Changed in the Copy menu', b.label, 'buttons', () => run('UPDATE buttons SET label = ?, action = ?, template_id = ?, selector = ?, enabled = ? WHERE id = ?', b.label, b.action, b.templateId, b.selector, b.enabled, id));
 }
 
 export function removeButton(id, who) {
   const now = get('SELECT * FROM buttons WHERE id = ?', id);
   if (!now) throw new Oops(404, 'This button was already removed.');
-  save(who, 'Removed button', now.label, 'buttons', () => run('DELETE FROM buttons WHERE id = ?', id));
+  save(who, 'Removed from the Copy menu', now.label, 'buttons', () => run('DELETE FROM buttons WHERE id = ?', id));
 }
 
 export function orderButtons(ids, who) {
   need(Array.isArray(ids) && ids.length === get('SELECT COUNT(*) AS n FROM buttons').n, 'The buttons changed. Reload and try again.', 409);
-  save(who, 'Reordered', 'the Copy buttons', 'buttons', () => ids.forEach((id, i) => run('UPDATE buttons SET position = ? WHERE id = ?', i + 1, id)));
+  save(who, 'Reordered', 'the copy messages', 'buttons', () => ids.forEach((id, i) => run('UPDATE buttons SET position = ? WHERE id = ?', i + 1, id)));
 }
 
 export function changeFormats(input, who) {
@@ -117,7 +117,7 @@ export function changeFormats(input, who) {
     return [key, next];
   }));
   const main = input.main === undefined ? now.main : input.main;
-  need(main === null || get('SELECT 1 FROM templates WHERE id = ?', main), 'Pick a template that exists.');
+  need(main === null || get('SELECT 1 FROM templates WHERE id = ?', main), 'Pick a message that exists.');
   const next = { main, engine: pick(input.engine, now.engine), timezone: pick(input.timezone, now.timezone) };
   for (const zone of [next.timezone.defaultTimeZone, next.timezone.fallbackTimeZone]) {
     try {
@@ -126,7 +126,7 @@ export function changeFormats(input, who) {
       throw new Oops(400, `${zone} is not a time zone.`);
     }
   }
-  save(who, 'Changed', input.main !== undefined && !input.engine ? 'what the Copy button does' : 'the Copy formats', 'templates', () => setMeta('copy', next));
+  save(who, 'Changed', input.main !== undefined && !input.engine ? 'what the Copy button does' : 'how copy messages write times', 'templates', () => setMeta('copy', next));
 }
 
 // What the extensions download. The shape is fixed: older versions read it too.

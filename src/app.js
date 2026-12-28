@@ -176,7 +176,7 @@ app.patch('/api/work/problems/:id', byPerson, body('4kb'), (req, res) => {
 
 app.get('/api/admin/status', (req, res) => res.json({ ok: true, configured: auth.hasPassword(), authed: Boolean(auth.sessionOf(req)) }));
 app.post('/api/admin/setup', limit(20, byIp), body('4kb'), async (req, res) => { await auth.setUp(req, res); res.json({ ok: true }); });
-app.post('/api/admin/login', limit(40, byIp), body('4kb'), async (req, res) => { await auth.signIn(req, res); note(WHO, 'Signed in', '', req.ip); res.json({ ok: true }); });
+app.post('/api/admin/login', limit(40, byIp), body('4kb'), async (req, res) => { await auth.signIn(req, res); note(WHO, 'Signed in'); res.json({ ok: true }); });
 app.post('/api/admin/extension-token', limit(40, byIp), body('4kb'), async (req, res) => res.json({ ok: true, token: await auth.signIn(req, res) }));
 app.post('/api/admin/logout', (req, res) => { auth.signOut(req, res); res.json({ ok: true }); });
 
@@ -189,10 +189,28 @@ const ok = (res, extra = {}) => {
   res.json({ ok: true, ...(undoId ? { undo: undoId } : {}), ...extra });
 };
 
+// Is everything the team depends on working?
+const signIns = () => all('SELECT s.email, s.updated_at, s.expired_at, p.name FROM portal_sessions s LEFT JOIN people p ON p.email = s.email ORDER BY s.expired_at IS NOT NULL, s.updated_at DESC');
+function status() {
+  const chosen = meta('portalAccount');
+  const working = signIns().filter((s) => !s.expired_at);
+  const used = working.find((s) => s.email === chosen) || working[0];
+  return {
+    login: used ? { name: used.name || used.email, at: used.updated_at } : null, list: meta('list'), build: portal.progress,
+    listError: get('SELECT error FROM list_builds ORDER BY at DESC LIMIT 1')?.error || null,
+    tools: tools.toolList().map((t) => ({ id: t.id, name: t.meta.name, paused: t.paused })), autoCheck: checks.autoCheck(), backupAt: backups()[0]?.at || null,
+  };
+}
+
 admin.get('/live', subscribe);
 admin.get('/today', (req, res) => {
   const since = Number(req.query.since) || Date.now() - 864e5;
-  ok(res, { ...checks.board(), summary: checks.summary(since), feed: checks.feed(Date.now() - 14 * 864e5), queue: checks.queueState(), signIn: portal.hasSignIn(), people: all('SELECT id, name, email, zms_email FROM people ORDER BY name COLLATE NOCASE') });
+  const team = people.team({ from: since, to: Date.now() + 1000 });
+  ok(res, {
+    ...checks.board(), summary: checks.summary(since), feed: checks.feed(Date.now() - 14 * 864e5, 400), queue: checks.queueState(), signIn: portal.hasSignIn(), status: status(),
+    people: all('SELECT id, name, email, zms_email FROM people ORDER BY name COLLATE NOCASE'), neverSeen: team.filter((p) => !p.lastSeen).length,
+    active: team.filter((p) => p.slots.length || p.drivers).map(({ id: person, name, drivers, checks: checked, lastSeen }) => ({ id: person, name, drivers, checks: checked, lastSeen })),
+  });
 });
 admin.get('/fleet', (req, res) => ok(res, { ...checks.fleet(), signIn: portal.hasSignIn(), queue: checks.queueState() }));
 admin.get('/drivers/:uid', (req, res) => ok(res, { driver: checks.driverPage(req.params.uid), signIn: portal.hasSignIn(), people: all('SELECT id, name, email, zms_email FROM people ORDER BY name COLLATE NOCASE') }));
@@ -221,7 +239,7 @@ admin.delete('/people/:id', (req, res) => { people.removePerson(id(req), WHO); o
 admin.get('/copy', (req, res) => ok(res, copy.copySettings()));
 admin.post('/copy/preview', body('512kb'), async (req, res) => {
   const { engine, timezone } = copy.copySettings();
-  ok(res, await renderPreview(String(req.body?.body ?? ''), { engine: { ...engine, ...req.body?.engine }, timezone }, req.body?.names === true));
+  ok(res, await renderPreview(String(req.body?.body ?? ''), { engine: { ...engine, ...req.body?.engine, operatorId: '#S123' }, timezone }, req.body?.names === true));
 });
 admin.post('/copy/templates', body('512kb'), (req, res) => ok(res, { id: copy.addTemplate(req.body || {}, WHO) }));
 admin.patch('/copy/templates/:id', body('512kb'), (req, res) => { copy.changeTemplate(req.params.id, req.body || {}, WHO); ok(res); });
@@ -271,7 +289,7 @@ const backups = () => (fs.existsSync(BACKUPS) ? fs.readdirSync(BACKUPS).filter((
 
 admin.get('/server', (req, res) => ok(res, {
   startedAt, dbSize: ['', '-wal'].reduce((sum, end) => sum + (fs.existsSync(DB_FILE + end) ? fs.statSync(DB_FILE + end).size : 0), 0), backups: backups(), builds: all('SELECT * FROM list_builds ORDER BY at DESC LIMIT 20'), list: meta('list'), build: portal.progress,
-  autoCheck: checks.autoCheck(), sessions: auth.listSessions(req.admin), signIns: all('SELECT email, host, updated_at, expired_at FROM portal_sessions ORDER BY updated_at DESC'), portalAccount: meta('portalAccount'),
+  autoCheck: checks.autoCheck(), sessions: auth.listSessions(req.admin), signIns: signIns(), portalAccount: meta('portalAccount'),
   accessKey: Boolean(settings.accessKey), https: Boolean(settings.tlsCert), node: process.version,
 }));
 admin.get('/log', (req, res) => ok(res, { log: recentLog({ before: Number(req.query.before) || null, search: String(req.query.search || '') }) }));
@@ -285,7 +303,7 @@ admin.put('/portal-account', body('4kb'), (req, res) => {
   const email = req.body?.email || null;
   need(email === null || portal.session(email), 'This person has not signed in to Rtelogs yet.');
   setMeta('portalAccount', email);
-  note(WHO, 'Changed', 'the Rtelogs account the server uses', email || 'the newest sign-in');
+  note(WHO, 'Changed', 'whose Rtelogs login the server uses', email || 'the newest login');
   ok(res);
 });
 admin.put('/auto-check', body('4kb'), (req, res) => { checks.setAutoCheck(req.body || {}, WHO); ok(res); });

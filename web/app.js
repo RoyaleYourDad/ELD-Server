@@ -1,18 +1,18 @@
 import './style.css';
 import { h, icon, sync } from './ui.js';
 import { api, app, draw, go, link, refresh, route, setLoader, setRedraw, toast, undo } from './store.js';
-import { today } from './pages/today.js';
-import { fleet } from './pages/fleet.js';
+import { home } from './pages/home.js';
+import { drivers } from './pages/drivers.js';
 import { driver } from './pages/driver.js';
 import { team } from './pages/team.js';
 import { copy } from './pages/copy.js';
 import { tools } from './pages/tools.js';
-import { server } from './pages/server.js';
+import { settings } from './pages/settings.js';
 import { signIn } from './pages/signin.js';
 import { palette, openPalette } from './palette.js';
 
-const PAGES = { '': today, fleet, driver, team, copy, tools, server };
-const NAV = [['/', 'Today'], ['/fleet', 'Fleet'], ['/team', 'Team'], ['/copy', 'Copy buttons'], ['/tools', 'Tools'], ['/server', 'Server']];
+const PAGES = { '': home, drivers, driver, team, copy, tools, settings, fleet: drivers, server: settings }; // the last two: old bookmarks
+export const NAV = [['/', 'Home'], ['/drivers', 'Drivers'], ['/team', 'Team'], ['/copy', 'Copy messages'], ['/tools', 'Extension tools'], ['/settings', 'Settings']];
 const root = document.getElementById('app');
 
 // ---- Drawing -------------------------------------------------------------------------
@@ -35,10 +35,10 @@ setRedraw(() => {
   const page = route.page;
   const { toast: message } = app;
   sync(root, !app.signedIn ? [signIn()] : [
-    h('header', { class: 'bar', key: 'bar' },
+    h('header', { class: 'bar', key: 'bar' }, h('div', { class: 'inner' },
       link('/', { class: 'brand', 'aria-label': 'ELD Tools, start page' }, h('svg', { viewBox: '0 0 32 20', width: 32, height: 20, 'aria-hidden': 'true' }, h('path', { d: 'M1 16h7V3h8v8h7V3h8' })), h('span', {}, 'ELD Tools')),
       h('nav', { 'aria-label': 'Pages' }, NAV.map(([href, name]) => link(href, { key: href, 'aria-current': page && (page.nav || '/') === href ? 'page' : null }, name))),
-      h('button', { type: 'button', class: 'find', onclick: openPalette }, icon('search', 16), h('span', {}, 'Find a driver, person or page'), h('kbd', {}, 'Ctrl K'))),
+      h('button', { type: 'button', class: 'find', onclick: openPalette }, icon('search', 16), h('span', {}, 'Search')))),
     app.offline && h('p', { class: 'offline', key: 'offline', role: 'status' }, 'The connection to the server is lost. Trying again…'),
     route.error ? errorBox(route.error) : page && route.ready ? h('main', { class: `page ${page.id}`, key: page.id }, page.view()) : h('main', { class: 'page', key: 'loading', 'aria-busy': 'true' }),
     app.palette && palette(),

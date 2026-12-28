@@ -1,11 +1,11 @@
-// Ctrl+K: jump to any driver, company, person, template, tool or page.
+// Search (Ctrl+K): any driver, company, person, message, tool or page.
 import { h, icon } from './ui.js';
 import { api, app, draw, go } from './store.js';
 
 let list = null;
 let text = '';
 let at = 0;
-const PAGES = [['Today', '/'], ['Fleet', '/fleet'], ['Team', '/team'], ['Copy buttons', '/copy'], ['Tools', '/tools'], ['Server', '/server']];
+const PAGES = [['Home', '/'], ['Drivers', '/drivers'], ['Team', '/team'], ['Copy messages', '/copy'], ['Extension tools', '/tools'], ['Settings', '/settings']];
 
 export async function openPalette() {
   if (app.palette) return;
@@ -17,10 +17,10 @@ export async function openPalette() {
   const companies = new Map((fleet?.companies || []).map((c) => [c.uid, c.name]));
   list = [
     ...PAGES.map(([name, href]) => ({ name, href, kind: 'Page' })),
-    ...(team?.people || []).map((p) => ({ name: p.name, more: [p.operatorId, p.email].filter(Boolean).join(' '), href: `/team/${p.id}`, kind: 'Person' })),
+    ...(team?.people || []).map((p) => ({ name: p.name, more: [p.operatorId, p.email].filter(Boolean).join(' '), href: `/team/${p.id}`, kind: 'Team' })),
     ...(fleet?.drivers || []).map((d) => ({ name: d.name, more: [companies.get(d.company), d.publicId, d.username].filter(Boolean).join(' · '), href: `/driver/${encodeURIComponent(d.uid)}`, kind: 'Driver' })),
-    ...(fleet?.companies || []).map((c) => ({ name: c.name, more: c.usdot ? `USDOT ${c.usdot}` : '', href: `/fleet/${encodeURIComponent(c.uid)}`, kind: 'Company' })),
-    ...(copy?.templates || []).map((t) => ({ name: t.name, href: `/copy/${encodeURIComponent(t.id)}`, kind: 'Template' })),
+    ...(fleet?.companies || []).map((c) => ({ name: c.name, more: c.usdot ? `USDOT ${c.usdot}` : '', href: `/drivers/${encodeURIComponent(c.uid)}`, kind: 'Company' })),
+    ...(copy?.templates || []).map((t) => ({ name: t.name, href: `/copy/${encodeURIComponent(t.id)}`, kind: 'Copy message' })),
     ...(tools?.tools || []).map((t) => ({ name: t.meta.name, more: t.meta.tagline, href: `/tools/${t.id}`, kind: 'Tool' })),
   ];
   draw();
@@ -45,7 +45,7 @@ export function palette() {
   const open = (item) => { close(); go(item.href); };
   return h('dialog', { class: 'palette', key: 'palette', 'aria-label': 'Find', oncancel: close, onclick: (event) => { if (event.target === event.currentTarget) close(); } },
     h('label', {}, icon('search', 18), h('input', {
-      type: 'text', role: 'combobox', placeholder: 'Driver, company, person, template or page', autocomplete: 'off', spellcheck: 'false', value: text, 'aria-expanded': 'true', 'aria-controls': 'found', 'aria-activedescendant': found.length ? `found-${at}` : null,
+      type: 'text', role: 'combobox', placeholder: 'Type a driver, company or person', autocomplete: 'off', spellcheck: 'false', value: text, 'aria-expanded': 'true', 'aria-controls': 'found', 'aria-activedescendant': found.length ? `found-${at}` : null,
       oninput: (event) => { text = event.target.value; at = 0; draw(); },
       onkeydown: (event) => {
         const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];

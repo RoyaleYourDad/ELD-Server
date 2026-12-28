@@ -193,7 +193,7 @@ export function pause(id, paused, who) {
   tx(() => {
     run('UPDATE tools SET paused = ? WHERE id = ?', paused ? 1 : 0, id);
     touched(id);
-    note(who, paused ? 'Paused for everyone' : 'Resumed for everyone', versionOf(id, now.version).meta.name);
+    note(who, paused ? 'Turned off for everyone:' : 'Turned on for everyone:', versionOf(id, now.version).meta.name);
   });
   tell('tools', { id });
 }

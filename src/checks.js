@@ -165,15 +165,16 @@ export function feed(since, limit = 80) {
 export function fleet() {
   const byUid = (sql) => new Map(all(sql).map((row) => [row.uid, row]));
   const checked = byUid('SELECT driver_uid AS uid, MAX(at) AS at FROM checks GROUP BY driver_uid');
-  const worked = byUid("SELECT driver_uid AS uid, MAX(at) AS at FROM work WHERE kind = 'mark' GROUP BY driver_uid");
+  const worked = byUid("SELECT driver_uid AS uid, MAX(at) AS at, email FROM work WHERE kind = 'mark' GROUP BY driver_uid");
   const open = byUid("SELECT driver_uid AS uid, SUM(severity = 'high') AS high, COUNT(*) AS n FROM problems WHERE state = 'open' GROUP BY driver_uid");
   const notes = byUid('SELECT driver_uid AS uid, COUNT(*) AS n FROM notes GROUP BY driver_uid');
+  const names = new Map(all('SELECT name, email, zms_email FROM people').flatMap((p) => [[p.email, p.name], [p.zms_email, p.name]]));
   return {
     builtAt: meta('list')?.builtAt || null,
     companies: all('SELECT uid, name, usdot, tz, trucks, cut FROM companies WHERE active = 1 ORDER BY name COLLATE NOCASE'),
     drivers: all('SELECT * FROM drivers WHERE active = 1 ORDER BY first_name COLLATE NOCASE, last_name COLLATE NOCASE').map((d) => ({
       uid: d.uid, name: nameOf(d), company: d.company_uid, source: d.source, publicId: d.public_id, username: d.username, isNew: d.first_seen > (meta('importedAt') || 0) + DAY && Date.now() - d.first_seen < 7 * DAY,
-      checked: checked.get(d.uid)?.at || null, reviewed: worked.get(d.uid)?.at || null, high: open.get(d.uid)?.high || 0, open: open.get(d.uid)?.n || 0, notes: notes.get(d.uid)?.n || 0,
+      checked: checked.get(d.uid)?.at || null, reviewed: worked.get(d.uid)?.at || null, reviewer: names.get(worked.get(d.uid)?.email) || null, high: open.get(d.uid)?.high || 0, open: open.get(d.uid)?.n || 0, notes: notes.get(d.uid)?.n || 0,
     })),
   };
 }
@@ -304,7 +305,7 @@ export const autoCheck = () => meta('autoCheck', { on: false, hour: 6 });
 export function setAutoCheck({ on, hour }, who) {
   need(typeof on === 'boolean' && Number.isInteger(hour) && hour >= 0 && hour <= 23, 'Pick an hour.');
   setMeta('autoCheck', { ...autoCheck(), on, hour });
-  note(who, on ? 'Turned on' : 'Turned off', 'the daily fleet check', on ? `Every day at ${hour}:00` : '');
+  note(who, on ? 'Turned on' : 'Turned off', 'the daily log check', on ? `Every day at ${hour}:00` : '');
 }
 export function startDailyCheck() {
   setInterval(() => {

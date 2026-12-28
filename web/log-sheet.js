@@ -3,7 +3,6 @@
 import { clock, h, sign } from './ui.js';
 
 const ROW = { off: 0, sleep: 1, driving: 2, on: 3 };
-const NAMES = ['OFF', 'SB', 'D', 'ON'];
 const HOUR = 36e5;
 const LANE = 11;
 const y = (status) => LANE * ROW[status] + LANE / 2;
@@ -76,7 +75,7 @@ export function logSheet({ duty, tz, from, to, problems, picked, onpick }) {
       h('div', { class: 'total', title: 'Driving time that day' }, parts.length ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}` : '-'));
   });
   return h('div', { class: 'logsheet' }, h('div', { class: 'day head' }, hoursHeader(), h('span', { class: 'total' }, 'Driving')), sheet,
-    h('p', { class: 'legend' }, `Lines top to bottom: ${NAMES.join(', ')}. Times are ${zone.split('/').pop().replace(/_/g, ' ')} time.`));
+    h('p', { class: 'legend' }, `Lines from top to bottom: off duty, sleeper, driving, on duty. Times are ${zone.split('/').pop().replace(/_/g, ' ')} time.`));
 }
 
 const mark = (p, picked, onpick, left, top) => h('button', {

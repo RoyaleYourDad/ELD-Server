@@ -1,19 +1,19 @@
-import { ago, clock, full, h, plural, startOfToday } from '../ui.js';
+import { ago, clock, day, full, h, plural, startOfToday, when } from '../ui.js';
 import { act, api, ask, draw, go, link, route } from '../store.js';
-import { grid, hoursHeader } from '../log-sheet.js';
 import { workText } from './driver.js';
 
 let data = null;
-let day = 0; // 0 today, 1 yesterday…
+let period = 'today';
 let work = null;
 let adding = null; // 'one' or 'many'
 let problem = '';
 const DAY = 864e5;
-const from = () => new Date(startOfToday() - day * DAY + DAY / 2).setHours(0, 0, 0, 0);
+const midnight = (days) => new Date(startOfToday() - days * DAY + DAY / 2).setHours(0, 0, 0, 0);
+const PERIODS = { today: ['Today', 0, -1], yesterday: ['Yesterday', 1, 0], week: ['Last 7 days', 6, -1], month: ['Last 30 days', 29, -1] };
 
 async function load([id]) {
-  const start = from();
-  data = await api('GET', `/team?from=${start}&to=${new Date(start + 1.5 * DAY).setHours(0, 0, 0, 0)}`);
+  const [, first, last] = PERIODS[period];
+  data = await api('GET', `/team?from=${midnight(first)}&to=${midnight(last)}`);
   if (id) {
     if (!data.people.some((p) => String(p.id) === id)) throw Object.assign(new Error('This person was removed.'), { status: 404 });
     ({ work } = await api('GET', `/people/${id}/work`));
@@ -21,20 +21,9 @@ async function load([id]) {
 }
 const reload = async () => { await load(route.parts); draw(); };
 
-const portalText = (p) => (!p.email ? 'No Rtelogs email' : !p.portal ? 'Never signed in with the extension' : p.portal.expired ? 'Rtelogs sign-in expired' : `Signed in to Rtelogs, ${ago(p.portal.at)}`);
+const portalText = (p) => (!p.email ? 'Add an Rtelogs email, or the extension cannot recognise this person' : !p.portal ? 'Has not used the extension yet' : p.portal.expired ? 'The Rtelogs login expired. It renews when they open Rtelogs again' : `Rtelogs login works, renewed ${ago(p.portal.at)}`);
 
-function lane(p, start) {
-  const busy = p.slots.filter(([, n]) => n > 0);
-  const top = Math.max(1, ...busy.map(([, n]) => n));
-  const x = (ms) => ((ms - start) / DAY) * 1440;
-  const label = busy.length ? `Working between ${clock(busy[0][0])} and ${clock(busy.at(-1)[0] + 600000)}` : p.slots.length ? 'Signed in, nothing reviewed' : 'No activity';
-  return h('svg', { viewBox: '0 0 1440 40', preserveAspectRatio: 'none', role: 'img', 'aria-label': label }, grid(40),
-    p.slots.map(([at]) => h('rect', { key: `s${at}`, class: 'seen', x: x(at), y: 36, width: 10, height: 4 })),
-    busy.map(([at, n]) => { const tall = 8 + 28 * Math.sqrt(n / top); return h('rect', { key: at, class: 'busy', x: x(at), y: 40 - tall, width: 10, height: tall }, h('title', {}, `${clock(at)}: ${plural(n, 'mark')}`)); }),
-    day === 0 && h('path', { class: 'now', d: `M${x(Date.now())} 0V40` }));
-}
-
-const FIELDS = [['name', 'Name', 'off'], ['operatorId', 'Operator ID'], ['internalId', 'Internal ID'], ['email', 'Rtelogs email'], ['zmsEmail', 'ZMS email']];
+const FIELDS = [['name', 'Name', 'off'], ['operatorId', 'Operator ID (shown in copy messages)'], ['internalId', 'Internal ID'], ['email', 'Rtelogs email'], ['zmsEmail', 'ZMS email']];
 function personForm(p, save, label) {
   return h('form', { class: 'fields', key: p?.id || 'new', onsubmit: async (event) => {
     event.preventDefault();
@@ -88,13 +77,13 @@ function personPage(p) {
   }
   return [
     h('p', { class: 'crumb' }, link('/team', {}, 'Team')),
-    h('div', { class: 'top' }, h('div', {}, h('h1', {}, p.name), h('p', { class: 'facts' }, h('span', {}, portalText(p)), p.taken > 0 && h('span', {}, `${plural(p.taken, 'open problem')} to fix`), p.lastSeen && h('span', {}, `Last seen ${ago(p.lastSeen)}`)))),
+    h('div', { class: 'top' }, h('div', {}, h('h1', {}, p.name), h('p', { class: 'facts' }, h('span', {}, portalText(p)), p.taken > 0 && h('span', {}, `${plural(p.taken, 'log problem')} to fix`), p.lastSeen && h('span', {}, `Last seen ${ago(p.lastSeen)}`)))),
     h('div', { class: 'split person' },
-      h('section', {}, h('h2', {}, 'Last 14 days'), days.size ? [...days].map(([key, drivers]) => h('div', { class: 'dayblock', key }, h('h3', {}, new Date(key).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }), h('span', { class: 'soft' }, ` ${plural(new Set([...drivers.values()].map((w) => w.driverUid)).size, 'driver')}`)),
-        h('ul', {}, [...drivers].map(([id, w]) => h('li', { key: id }, h('time', { title: full(w.at) }, clock(w.at)), link(`/driver/${encodeURIComponent(w.driverUid)}`, {}, w.driver || 'Driver no longer listed'), h('span', { class: 'soft' }, workText(w))))))) : h('p', { class: 'soft' }, 'No reviews or checks in the last 14 days.')),
+      h('section', {}, h('h2', {}, 'Last 14 days'), days.size ? [...days].map(([key, drivers]) => h('div', { class: 'dayblock', key }, h('h3', {}, day(new Date(key).getTime()), h('span', { class: 'soft' }, ` ${plural(new Set([...drivers.values()].map((w) => w.driverUid)).size, 'driver')}`)),
+        h('ul', {}, [...drivers].map(([id, w]) => h('li', { key: id }, h('time', { title: full(w.at) }, clock(w.at)), link(`/driver/${encodeURIComponent(w.driverUid)}`, {}, w.driver || 'Driver no longer listed'), h('span', { class: 'soft' }, workText(w))))))) : h('p', { class: 'soft' }, 'No drivers reviewed in the last 14 days.')),
       h('section', {}, h('h2', {}, 'Details'), personForm(p, async (values) => { const reply = await api('PATCH', `/people/${p.id}`, values); await act(async () => reply, 'Saved.', reload); }, 'Save'),
         h('button', { type: 'button', class: 'quiet danger', onclick: async () => {
-          if (!(await ask(`Remove ${p.name}?`, 'The extension stops recognising this person. Their past work stays in the history.', 'Remove'))) return;
+          if (!(await ask(`Remove ${p.name}?`, 'The extension stops recognising this person. What they did before stays visible.', 'Remove'))) return;
           const reply = await act(() => api('DELETE', `/people/${p.id}`), `${p.name} was removed.`);
           if (reply) go('/team');
         } }, 'Remove from the team'))),
@@ -104,24 +93,20 @@ function personPage(p) {
 function view() {
   const { people } = data;
   if (route.parts[0]) return personPage(people.find((p) => String(p.id) === route.parts[0]));
-  const start = from();
-  const active = people.filter((p) => p.slots.length).sort((a, b) => b.marks + b.checks * 5 - (a.marks + a.checks * 5) || a.slots[0][0] - b.slots[0][0]);
-  const quiet = people.filter((p) => !p.slots.length);
-  const total = (field) => active.reduce((sum, p) => sum + p[field], 0);
-  const name = day === 0 ? 'Today' : day === 1 ? 'Yesterday' : new Date(start).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  const move = async (n) => { day = Math.max(0, day + n); await reload(); };
+  const busy = people.filter((p) => p.drivers || p.checks || p.slots.length).sort((a, b) => b.drivers - a.drivers || b.marks - a.marks);
+  const never = people.filter((p) => !p.lastSeen);
+  const rest = people.filter((p) => p.lastSeen && !busy.includes(p));
+  const oneDay = ['today', 'yesterday'].includes(period);
+  const hours = (p) => { const slots = p.slots.filter(([, n]) => n > 0); return slots.length ? `${clock(slots[0][0])} to ${clock(slots.at(-1)[0] + 600000)}` : '-'; };
+  const row = (p) => h('tr', { key: p.id, class: busy.includes(p) ? null : 'idle' }, h('td', {}, link(`/team/${p.id}`, {}, p.name)), h('td', { class: 'num' }, p.drivers || '-'), h('td', { class: 'num' }, p.marks || '-'), h('td', { class: 'num' }, p.checks || '-'), oneDay && h('td', {}, hours(p)), h('td', {}, when(p.lastSeen)));
   return [
-    h('div', { class: 'top' }, h('div', {}, h('h1', {}, active.length ? `${plural(active.length, 'person', 'people')} active` : 'Nobody active'),
-      h('p', { class: 'facts' }, h('span', {}, `${plural(total('marks'), 'location')} reviewed`), h('span', {}, `${plural(total('checks'), 'log')} checked`), h('span', {}, `${people.length} on the team`))),
-      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'main', onclick: () => { adding = 'one'; problem = ''; draw(); } }, 'Add a person'), h('button', { type: 'button', onclick: () => { adding = 'many'; problem = ''; draw(); } }, 'Paste a list'))),
-    adding === 'one' && h('div', { class: 'panel', key: 'one' }, personForm(null, async (values) => { const reply = await api('POST', '/people', values); adding = null; await act(async () => reply, `${values.name} was added.`, reload); }, 'Add')),
-    adding === 'many' && h('div', { class: 'panel', key: 'many' }, pasteForm()),
-    h('div', { class: 'dayswitch' }, h('button', { type: 'button', disabled: day >= 179, onclick: () => move(1) }, 'Day before'), h('h2', { 'aria-live': 'polite' }, name), h('button', { type: 'button', disabled: day === 0, onclick: () => move(-1) }, 'Day after')),
-    h('div', { class: 'shifts' }, h('div', { class: 'shift head' }, h('span'), hoursHeader(), h('span', { class: 'num' }, 'Drivers'), h('span', { class: 'num' }, 'Marks'), h('span', { class: 'num' }, 'Checks')),
-      active.map((p) => h('div', { class: 'shift', key: p.id }, link(`/team/${p.id}`, {}, p.name), lane(p, start), h('span', { class: 'num' }, p.drivers), h('span', { class: 'num' }, p.marks), h('span', { class: 'num' }, p.checks))),
-      !active.length && h('p', { class: 'empty small' }, day ? 'No activity was recorded on this day.' : 'People appear here as soon as they open a log page with the extension.')),
-    active.length > 0 && h('p', { class: 'legend' }, 'Bars show marks and checks in each 10 minutes. The thin line at the bottom means signed in.'),
-    quiet.length > 0 && h('section', { class: 'rest' }, h('h2', {}, active.length ? 'Not seen on this day' : 'The team'), h('ul', {}, quiet.map((p) => h('li', { key: p.id }, link(`/team/${p.id}`, {}, p.name), h('span', { class: 'soft' }, p.lastSeen ? `Last seen ${ago(p.lastSeen)}` : portalText(p)))))),
+    h('div', { class: 'top' }, h('div', {}, h('h1', {}, 'Team'), h('p', { class: 'lead' }, `${plural(people.length, 'person', 'people')}. See how much everyone reviewed, and add or change people.`)),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'main', onclick: () => { adding = 'one'; problem = ''; draw(); } }, 'Add a person'), h('button', { type: 'button', onclick: () => { adding = 'many'; problem = ''; draw(); } }, 'Add many from a spreadsheet'))),
+    adding === 'one' && h('div', { class: 'card panel', key: 'one' }, h('h2', {}, 'New person'), personForm(null, async (values) => { const reply = await api('POST', '/people', values); adding = null; await act(async () => reply, `${values.name} was added.`, reload); }, 'Add')),
+    adding === 'many' && h('div', { class: 'card panel', key: 'many' }, pasteForm()),
+    h('div', { class: 'tabs', role: 'group', 'aria-label': 'Time' }, Object.entries(PERIODS).map(([id, [name]]) => h('button', { type: 'button', key: id, 'aria-pressed': String(period === id), onclick: async () => { period = id; await reload(); } }, name))),
+    busy.length + rest.length > 0 && h('table', { class: 'list team' }, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', { class: 'num' }, 'Drivers reviewed'), h('th', { class: 'num' }, 'Stops reviewed'), h('th', { class: 'num' }, 'Logs checked'), oneDay && h('th', {}, 'Worked'), h('th', {}, 'Last active'))), h('tbody', {}, busy.map(row), rest.map(row))),
+    never.length > 0 && h('section', { class: 'card never' }, h('h2', {}, `${plural(never.length, 'person has', 'people have')} not used the extension yet`), h('p', { class: 'soft' }, 'They show up above after they install the extension and open Rtelogs once.'), h('ul', {}, never.map((p) => h('li', { key: p.id }, link(`/team/${p.id}`, {}, p.name), !p.email && h('span', { class: 'warntext' }, ' no Rtelogs email'))))),
   ];
 }
 

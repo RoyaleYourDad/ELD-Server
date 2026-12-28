@@ -24,7 +24,7 @@ export function signIn() {
   };
   return h('main', { class: 'signin', key: 'signin' }, h('form', { onsubmit: send },
     h('h1', {}, 'ELD Tools'),
-    h('p', {}, first ? 'Choose the admin password for this server.' : 'Admin sign-in'),
+    h('p', {}, first ? 'Choose the admin password for this server.' : 'Sign in to see your drivers, your team and the copy messages.'),
     h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'admin', hidden: true, readonly: true }),
     h('label', {}, 'Password', h('input', { type: 'password', name: 'password', required: true, autofocus: true, minlength: first ? 12 : null, autocomplete: first ? 'new-password' : 'current-password', mount: (node) => node.focus() })),
     first && h('label', {}, 'Password again', h('input', { type: 'password', name: 'again', required: true, autocomplete: 'new-password' })),

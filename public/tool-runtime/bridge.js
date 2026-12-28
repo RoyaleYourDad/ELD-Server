@@ -213,6 +213,12 @@
       query: function (query, cb) {
         return callApi(rpc('tabs.query', { query: query }), cb);
       },
+      create: function (props, cb) {
+        return callApi(rpc('tabs.create', { props: props }), cb);
+      },
+      update: function (tabId, props, cb) {
+        return callApi(rpc('tabs.update', { tabId: tabId, props: props }), cb);
+      },
       sendMessage: function (tabId, message, cb) {
         return callApi(rpc('tabs.sendMessage', { tabId: tabId, message: message }), cb);
       },
@@ -272,7 +278,7 @@
   function reportHeight() {
     try {
       var body = document.body;
-      var h = body ? Math.max(260, body.scrollHeight, body.offsetHeight || 0) : 260;
+      var h = body ? body.offsetHeight : 0;
       parent.postMessage({ source: 'eld-tool-popup', kind: 'resize', height: h }, '*');
     } catch {}
   }

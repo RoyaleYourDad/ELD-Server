@@ -55,9 +55,27 @@ function* items(marks) {
   }
 }
 
+// Takes out marks on log events that are too old. Browsers keep those longer and
+// send them with every save, so they must not come back or count as new work.
+function dropExpired(marks) {
+  const cutoff = Date.now() - KEEP_DAYS * 864e5;
+  let dropped = 0;
+  for (const [driver, item, mark] of [...items(marks)]) {
+    if (!Number.isFinite(mark?.ms) || mark.ms >= cutoff) continue;
+    delete marks[driver][item];
+    dropped += 1;
+    if (Object.keys(marks[driver]).every((key) => key === '__meta')) delete marks[driver];
+  }
+  return dropped;
+}
+
+// The same marks, whatever order they were sent in. __meta is only a time stamp.
+const contentOf = (marks) => JSON.stringify([...items(marks)].map(([driver, item, mark]) => [driver, item, typeof mark === 'string' ? mark : [mark.s, mark.t ?? null, mark.ms ?? null]].map((part) => JSON.stringify(part)).join()).sort());
+
 export function saveMarks(owner, source, { marks, baseRevision, names }) {
   need(marks !== undefined && marks !== null, 'marks is required.');
   check(marks);
+  dropExpired(marks);
   const row = read(owner, source);
   const revision = row ? row.revision : 0;
   const base = baseRevision === undefined || baseRevision === null || baseRevision === '' || !Number.isFinite(Number(baseRevision)) ? null : Number(baseRevision);
@@ -65,6 +83,7 @@ export function saveMarks(owner, source, { marks, baseRevision, names }) {
   if (base !== null && base !== revision) throw new Oops(409, 'Marks changed elsewhere since your last pull.', { serverRevision: revision });
 
   const before = row ? JSON.parse(row.doc) : {};
+  if (row && contentOf(before) === contentOf(marks)) return { ok: true, revision, updatedAt: row.updated_at };
   const added = new Map(); // driver -> [marks, alarms]
   for (const [driver, item, mark] of items(marks)) {
     const old = before[driver]?.[item];
@@ -95,17 +114,9 @@ export function saveMarks(owner, source, { marks, baseRevision, names }) {
 }
 
 export function dropOldMarks() {
-  const cutoff = Date.now() - KEEP_DAYS * 864e5;
   for (const row of all('SELECT * FROM marks')) {
     const marks = JSON.parse(row.doc);
-    let dropped = 0;
-    for (const [driver, item, mark] of items(marks)) {
-      if (!Number.isFinite(mark?.ms) || mark.ms >= cutoff) continue;
-      delete marks[driver][item];
-      dropped += 1;
-      if (Object.keys(marks[driver]).every((key) => key === '__meta')) delete marks[driver];
-    }
-    if (dropped) run('UPDATE marks SET revision = revision + 1, updated_at = ?, doc = ? WHERE owner = ? AND source = ?', new Date().toISOString(), JSON.stringify(marks), row.owner, row.source);
+    if (dropExpired(marks)) run('UPDATE marks SET revision = revision + 1, updated_at = ?, doc = ? WHERE owner = ? AND source = ?', new Date().toISOString(), JSON.stringify(marks), row.owner, row.source);
   }
 }
 

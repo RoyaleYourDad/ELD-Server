@@ -472,3 +472,25 @@ test('how often the driver list updates', async () => {
   assert.equal(await every(), 0);
   assert.deepEqual((await good('GET', '/api/admin/log?search=driver%20list%20update')).log.map((l) => l.detail), ['Only by hand', 'Every hour']);
 });
+
+test('saving marks again does not count old work again', async () => {
+  const headers = { ...ANA, cookie: '', 'x-eld-admin': '' };
+  const now = Date.now();
+  const mark = (days, s = 'ok') => ({ s, t: '10:00', ms: now - days * 24 * HOUR });
+  const stops = async () => (await good('GET', '/api/admin/team')).people.find((p) => p.email === 'ana@test.example').marks;
+  const put = async (marks) => {
+    const { revision } = await good('GET', '/api/lr/marks', null, headers);
+    return good('PUT', '/api/lr/marks', { marks, baseRevision: revision }, headers);
+  };
+  const sent = { 'c1-d0': { __meta: { at: now }, a: mark(1), b: mark(12) }, 'c1-d1': { __meta: { at: now }, old: mark(20) } };
+  const before = await stops();
+  const first = await put(sent);
+  assert.equal(await stops(), before + 1, 'only the mark on a recent log counts');
+  assert.deepEqual(Object.keys((await good('GET', '/api/lr/marks', null, headers)).marks), ['c1-d0']);
+  for (let i = 0; i < 3; i += 1) assert.equal((await put({ ...sent, 'c1-d0': { ...sent['c1-d0'], __meta: { at: now + i } } })).revision, first.revision, 'nothing new, nothing saved');
+  assert.equal(await stops(), before + 1);
+  assert.ok((await put({ ...sent, 'c1-d0': { ...sent['c1-d0'], c: mark(2, 'alarm') } })).revision > first.revision);
+  assert.equal(await stops(), before + 2);
+  await put({ 'c1-d0': { c: mark(2, 'alarm') } });
+  assert.deepEqual(Object.keys((await good('GET', '/api/lr/marks', null, headers)).marks['c1-d0']), ['c'], 'a cleared mark is cleared');
+});

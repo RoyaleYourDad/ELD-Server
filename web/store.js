@@ -20,8 +20,9 @@ export const app = { signedIn: null, configured: true, offline: false, toast: nu
 
 export async function api(method, path, body) {
   let res;
+  const file = body instanceof Blob;
   try {
-    res = await fetch(`/api/admin${path}`, { method, headers: { 'x-eld-admin': '1', ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(`/api/admin${path}`, { method, headers: { 'x-eld-admin': '1', ...(body === undefined ? {} : { 'content-type': file ? 'application/zip' : 'application/json' }) }, body: body === undefined || file ? body : JSON.stringify(body) });
   } catch {
     throw new Error('The server cannot be reached.');
   }

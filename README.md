@@ -217,8 +217,8 @@ read-only Server source explorer in Code Studio.
   whole tool or create a new one. Needs the `x-admin-token` header. Get a token
   with `POST /api/admin/extension-token` and the admin password.
 
-See [TOOLS-GUIDE.md](TOOLS-GUIDE.md) for step-by-step examples: edit an existing
-file, replace a whole file, or add a new tool with the console or with `curl`.
+See [TOOLS-GUIDE.md](TOOLS-GUIDE.md): download all tools as a zip, edit them on your PC and
+upload them again. The same guide is inside the zip.
 
 ---
 

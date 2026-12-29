@@ -8,6 +8,7 @@ import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GOOD, startPortal, state as portal } from './fake-portal.mjs';
 import { KEY, NO_RIGHTS, office, startOffice } from './fake-office.mjs';
+import { unzip, zip } from '../src/zip.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8841;
@@ -511,4 +512,61 @@ test('the staff list is only for admins', async () => {
   assert.equal(menu.status, 200);
   assert.deepEqual(menu.json.employees, []);
   assert.deepEqual(menu.json.templates, mine.json.templates);
+});
+
+test('all tools as a zip: download, edit, check, upload', async () => {
+  const get = async (query = '') => {
+    const res = await fetch(URL_ + '/api/admin/tools-zip' + query, { headers: { cookie } });
+    assert.equal(res.status, 200);
+    return Object.fromEntries([...unzip(Buffer.from(await res.arrayBuffer()))].map(([name, body]) => [name, body.toString()]));
+  };
+  const send = async (files, query = '', data = null) => {
+    const res = await fetch(URL_ + '/api/admin/tools-zip' + query, { method: 'POST', headers: { cookie, 'x-eld-admin': '1', 'content-type': 'application/zip' }, body: data || zip(files) });
+    return { status: res.status, ...(await res.json()) };
+  };
+  const row = ({ plan }, id) => plan.find((t) => t.id === id);
+  const meta = async () => (await good('GET', '/api/tools/meta')).check;
+  assert.equal((await fetch(URL_ + '/api/admin/tools-zip')).status, 401);
+  assert.equal((await fetch(URL_ + '/api/admin/tools-zip', { method: 'POST', body: 'x' })).status, 401);
+
+  const files = await get();
+  assert.ok(files['HOW TO EDIT.txt'] && files['versions.json'] && files['copy-info/tool.json']);
+  assert.deepEqual(Object.keys(await get('?tool=review')).filter((n) => n.endsWith('tool.json')), ['review/tool.json']);
+  const before = await meta();
+  assert.ok((await send(files)).plan.every((t) => t.state === 'same'), 'an untouched copy changes nothing');
+  const windows = Object.fromEntries(Object.entries(files).map(([name, text]) => ['my folder/' + name, '\uFEFF' + text.replace(/\r?\n/g, '\r\n')]));
+  assert.ok((await send({ ...windows, 'my folder/desktop.ini': 'x' })).plan.every((t) => t.state === 'same'), 'other line ends are no change');
+
+  // An edit and the example from the guide.
+  const css = 'review/tools/review/review.css';
+  const guide = fs.readFileSync(path.join(ROOT, 'TOOLS-GUIDE.md'), 'utf8').replace(/\r\n/g, '\n').split('\x60hello/');
+  const hello = Object.fromEntries(['tool.json', 'content.js', 'style.css'].map((name) => ['hello/' + name, guide.find((part) => part.startsWith(name + '\x60')).split('\x60\x60\x60')[1].replace(/^\w+\n/, '')]));
+  const edited = { ...files, [css]: files[css] + '\n/* mine */', ...hello };
+  const checked = await send(edited);
+  assert.deepEqual(row(checked, 'review').files, [{ file: 'tools/review/review.css', kind: 'changed' }]);
+  assert.equal(row(checked, 'hello').state, 'new', row(checked, 'hello').problem);
+  assert.equal(row(checked, 'copy-info').state, 'same');
+  assert.equal(await meta(), before, 'checking publishes nothing');
+
+  // One mistake stops everything, with the file and line.
+  const script = 'review/tools/review/review.js';
+  const broken = { ...edited, [script]: files[script] + '\nlet a = ;' };
+  assert.match(row(await send(broken), 'review').problem, /review\.js line \d+/);
+  assert.equal((await send(broken, '?publish=1')).status, 400);
+  assert.match(row(await send({ ...files, 'review/tool.json': '{ "id": "review",, }' }), 'review').problem, /typing mistake/);
+  const { 'review/tool.json': _, ...noSettings } = files;
+  assert.match(row(await send(noSettings), 'review').problem, /no tool\.json/);
+  assert.ok((await send({ ...hello, 'copy/tool.json': hello['hello/tool.json'], 'copy/content.js': '1', 'copy/style.css': '' })).plan.some((t) => /Two folders/.test(t.problem)));
+  assert.match(row(await send({ ...files, 'review/photo.png': Buffer.from([0x89, 0x50, 0xff, 0xfe]) }), 'review').problem, /not a text file/);
+  for (const data of ['hello', zip(files).subarray(0, 5000), zip({ 'a.txt': 'x' })]) assert.equal((await send(null, '', data)).status, 400);
+  assert.equal(await meta(), before);
+
+  const done = await send(edited, '?publish=1&message=My%20change');
+  assert.deepEqual(done.published.map((t) => t.id).sort(), ['hello', 'review']);
+  assert.match((await good('GET', '/api/tools/review')).tool.files['tools/review/review.css'], /\/\* mine \*\/$/);
+  assert.equal((await good('GET', '/api/admin/tools/review/versions')).versions[0].note, 'My change');
+  // An old copy: untouched tools are fine, an edit on an old version is not.
+  assert.equal(row(await send(files), 'review').state, 'same');
+  assert.match(row(await send({ ...files, [css]: 'body{}' }), 'review').problem, /Someone published version/);
+  await good('DELETE', '/api/admin/tools/hello');
 });

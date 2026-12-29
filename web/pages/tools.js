@@ -1,5 +1,5 @@
 import { ago, full, h, plural, stamp } from '../ui.js';
-import { grid, heading, tabs } from '../grid.js';
+import { grid, heading, modal, tabs } from '../grid.js';
 import { act, api, ask, draw, go, link, route, setGuard, toast } from '../store.js';
 
 let data = null;
@@ -86,17 +86,26 @@ async function showChange(version, name) {
   draw();
 }
 
-function download(tool) {
-  const { [SETTINGS]: meta, ...files } = work.saved;
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ ...JSON.parse(meta), files }, null, 2)], { type: 'application/json' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: `${tool.id}-v${tool.version}.json` });
-  a.click();
-  URL.revokeObjectURL(url);
-}
+// ---- All tools as a zip ----
+
+let pending = null; // the picked zip and what it would change: { file, plan, note }
 async function upload(event) {
   const [picked] = event.target.files;
   event.target.value = '';
   if (!picked) return;
+  if (/\.json$/i.test(picked.name)) return uploadOne(picked);
+  busy = true;
+  draw();
+  try {
+    pending = { file: picked, plan: (await api('POST', '/tools-zip', picked)).plan, note: '' };
+  } catch (err) {
+    toast(err.message, { bad: true });
+  }
+  busy = false;
+  draw();
+}
+// The single-file format of older downloads.
+async function uploadOne(picked) {
   let tool;
   try {
     tool = JSON.parse(await picked.text());
@@ -108,6 +117,40 @@ async function upload(event) {
   const reply = await act(() => api('POST', '/tools', { tool, message: `From ${picked.name}` }), 'Published.');
   if (reply) { work = null; go(`/tools/${reply.id}`); reload(); }
 }
+async function publishZip() {
+  busy = true;
+  draw();
+  const { file: zip, note } = pending;
+  await act(() => api('POST', `/tools-zip?publish=1&message=${encodeURIComponent(note.trim())}`, zip), 'Published. Everyone gets it within 5 minutes.', async () => {
+    pending = null;
+    work = null;
+    await reload();
+  });
+  busy = false;
+  draw();
+}
+const STATES = { new: 'New tool', changed: 'Changed', same: 'Not changed', problem: 'Problem' };
+function zipCheck() {
+  const { plan } = pending;
+  const problems = plan.filter((row) => row.state === 'problem').length;
+  const count = plan.filter((row) => ['new', 'changed'].includes(row.state)).length;
+  const close = () => { pending = null; draw(); };
+  return modal('zip', problems ? 'Fix this first' : count ? 'Publish these changes?' : 'Nothing to publish', close,
+    h('p', {}, problems ? 'Nothing was published. Correct the files on your PC, make the zip again and upload it.' : count ? 'Nothing is published yet. Everyone gets it once you press Publish. You can restore the old version at any time.' : 'The tools in this zip are the same as the ones in use.'),
+    h('ul', { class: 'plan' }, [...plan].sort((a, b) => (a.state === 'same') - (b.state === 'same')).map((row) => h('li', { key: row.id },
+      h('div', {}, h('b', {}, row.name), h('span', { class: row.problem ? 'bad' : row.state === 'same' ? 'soft' : 'good' }, STATES[row.state])),
+      row.problem && h('p', { class: 'bad' }, row.problem),
+      !row.problem && row.files.length > 0 && h('p', { class: 'soft' }, row.state === 'new' ? plural(row.files.length, 'file') : row.files.map((f) => (f.kind === 'changed' ? f.file : `${f.file} (${f.kind})`)).join(', '))))),
+    !problems && count > 0 && h('label', { class: 'plan-note' }, 'What did you change?', h('input', { type: 'text', maxlength: 300, value: pending.note, oninput: (event) => { pending.note = event.target.value; draw(); } })),
+    h('div', { class: 'actions' }, !problems && count > 0 && h('button', { type: 'button', class: 'main', disabled: busy, onclick: publishZip }, busy ? 'Publishing…' : `Publish ${plural(count, 'tool')}`), h('button', { type: 'button', onclick: close }, !problems && count ? 'Cancel' : 'Close')));
+}
+const zipLink = (label, id) => h('a', { class: 'button', href: `/api/admin/tools-zip${id ? `?tool=${encodeURIComponent(id)}` : ''}`, download: '' }, label);
+const howTo = () => h('section', { class: 'howto' }, h('h2', {}, 'Edit the tools on your PC'), h('ol', {},
+  h('li', {}, 'Press Download all. Right-click the zip and choose Extract All.'),
+  h('li', {}, 'Every tool has its own folder. Open its files in a text editor, change them and save. HOW TO EDIT.txt says what each file does.'),
+  h('li', {}, 'Select everything in the folder, right-click, Send to, Compressed (zipped) folder.'),
+  h('li', {}, 'Press Upload zip. You see what changed before anyone gets it.')),
+  h('p', { class: 'soft' }, 'If something goes wrong, open the tool here and press Restore on an older version.'));
 
 const mounted = (options) => (node) => {
   let made = null;
@@ -123,7 +166,7 @@ function toolPage(tool) {
   const live = versions.find((v) => v.version === tool.version);
   return [
     h('p', { class: 'crumb' }, link('/tools', {}, 'Extension tools'), ' / '),
-    heading(tool.meta.name, about(tool), onOff(tool), h('button', { type: 'button', onclick: () => download(tool) }, 'Download')),
+    heading(tool.meta.name, about(tool), onOff(tool), zipLink('Download', tool.id)),
     h('div', { class: 'toolbar' }, tabs('View', [['versions', `Versions (${versions.length})`], ['files', `Code (${Object.keys(work.files).length} files)`]], mode, (id) => { mode = id; draw(); })),
     mode === 'versions' ? h('ol', { class: 'versions', key: 'versions' }, versions.map((v) => h('li', { key: v.version, class: v.version === tool.version ? 'live' : null },
       h('div', { class: 'vline' }, h('b', {}, `Version ${v.version}`), h('div', {}, h('p', {}, v.note || 'No description'), h('p', { class: 'soft', title: full(v.at) }, `${ago(v.at)} by ${v.by}`)),
@@ -161,10 +204,12 @@ function view() {
   const tool = data.find((t) => t.id === route.parts[0]);
   if (tool) return toolPage(tool);
   return [
-    heading('Extension tools', 'What the Chrome extension runs for the team. A change reaches every computer within about 5 minutes, after Rtelogs is reloaded.', h('label', { class: 'button' }, 'Upload tool', h('input', { type: 'file', accept: '.json', class: 'away', onchange: upload }))),
+    heading('Extension tools', 'What the Chrome extension runs for the team. A change reaches every computer within about 5 minutes, after Rtelogs is reloaded.', zipLink('Download all'), h('label', { class: 'button' }, busy && !pending ? 'Checking…' : 'Upload zip', h('input', { type: 'file', accept: '.zip,.json', class: 'away', disabled: busy, onchange: upload }))),
     grid({ id: 'tools', rows: data, what: null, columns: [
       { id: 'name', name: 'Tool', class: 'wide text', cell: (t) => [link(`/tools/${t.id}`, { class: 'name' }, t.meta.name), h('p', { class: 'sub' }, about(t))] }, { id: 'version', name: 'Version', num: true, cell: (t) => String(t.version) },
       { id: 'at', name: 'Updated', cell: (t) => stamp(Date.parse(t.stamp)) }, { id: 'by', name: 'By', cell: (t) => t.by }, { id: 'on', name: 'Status', cell: onOff }] }),
+    howTo(),
+    pending && zipCheck(),
   ];
 }
 

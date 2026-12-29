@@ -301,6 +301,15 @@ svg path { vector-effect: non-scaling-stroke; }
 .onoff { display: inline-flex; align-items: center; gap: 8px; }
 .away { position: absolute; opacity: 0; width: 1px !important; min-height: 0 !important; height: 1px; }
 .button:focus-within { outline: 2px solid var(--go); outline-offset: 1px; }
+.plan { max-height: 50vh; overflow: auto; margin: 12px 0; border: 1px solid var(--rule); border-radius: 4px; }
+.plan li { padding: 8px 12px; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.plan li:first-child { border-top: 0; }
+.plan li > div { display: flex; justify-content: space-between; gap: 12px; }
+.plan p { margin: 2px 0 0; font-size: 13px; }
+.plan-note { display: grid; gap: 4px; margin-bottom: 12px; }
+.howto { margin: 20px 0; max-width: 720px; }
+.howto ol { margin: 8px 0; padding-left: 20px; list-style: decimal; }
+.howto li { padding: 3px 0; }
 .versions, .files { margin-bottom: 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; }
 .versions > li { padding: 9px 16px; border-top: 1px solid var(--rule); }
 .versions > li:first-child { border-top: 0; }

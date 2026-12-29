@@ -12,6 +12,7 @@ import * as pcs from './pcs.js';
 import * as people from './people.js';
 import * as portal from './portal.js';
 import * as tools from './tools.js';
+import { planForPage, planZip, publishPlan, toolsZip } from './tool-folder.js';
 import { backgroundCode, screenHtml } from './bundle.js';
 import { checkScript } from './check-script.js';
 import { renderPreview } from './engine.js';
@@ -292,14 +293,24 @@ admin.delete('/copy/buttons/:id', (req, res) => { copy.removeButton(req.params.i
 admin.put('/copy/formats', body('16kb'), (req, res) => { copy.changeFormats(req.body || {}, WHO); ok(res); });
 
 admin.get('/tools', (req, res) => ok(res, { tools: tools.toolList() }));
+// The tools as a folder: download it, edit it, upload it again.
+admin.get('/tools-zip', (req, res) => {
+  const only = req.query.tool ? String(req.query.tool) : null;
+  const data = toolsZip(only);
+  res.attachment(`${only || 'eld-tools'}-${new Date().toISOString().slice(0, 10)}.zip`).type('zip').send(data);
+});
+admin.post('/tools-zip', express.raw({ type: () => true, limit: '16mb' }), async (req, res) => {
+  const plan = await planZip(req.body, verifyTool);
+  if (req.query.publish !== '1') return ok(res, { plan: planForPage(plan) });
+  ok(res, { published: publishPlan(plan, WHO, String(req.query.message || 'Uploaded as a zip')) });
+});
 admin.get('/tools/:id/versions', (req, res) => ok(res, { versions: tools.versions(req.params.id) }));
 admin.get('/tools/:id/versions/:version', (req, res) => {
   const found = tools.versionOf(req.params.id, Number(req.params.version));
   if (!found) throw new Oops(404, 'That version is gone.');
   ok(res, found);
 });
-const publishOne = async (input, req) => {
-  const checked = tools.checkTool(input);
+const verifyTool = async (checked) => {
   // Bundling catches syntax errors and missing files before anyone gets them.
   const trial = { ...checked.meta, files: checked.files, updatedAt: `trial-${Date.now()}` };
   await backgroundCode(trial);
@@ -307,6 +318,9 @@ const publishOne = async (input, req) => {
   for (const [name, code] of Object.entries(checked.files)) {
     if (trial.contentScripts.some((script) => script.js.includes(name))) checkScript(name, code);
   }
+};
+const publishOne = async (input, req) => {
+  await verifyTool(tools.checkTool(input));
   return tools.publish(input, { who: WHO, message: req.body?.message, base: req.body?.base ?? null });
 };
 admin.post('/tools', body('8mb'), async (req, res) => ok(res, await publishOne(req.body?.tool, req)));

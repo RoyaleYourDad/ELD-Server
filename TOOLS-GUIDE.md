@@ -1,295 +1,142 @@
-# Push tool code to the server
+# How to edit the tools
 
-This guide shows how to edit an existing tool, change a few lines, replace a whole
-file, or add a new tool.
+The tools are the parts of the extension your team sees: the Copy button, the Review
+panel, the driver search and the maps. They live on the server. You change them there,
+and every PC gets the change by itself. The extension does not need an update.
 
-The server stores each tool as one object: metadata plus a map of file path to source
-text. Every push sends the whole tool, so the server always has a complete copy.
 
-There are two ways to do it:
+## The short version
 
-- **Code Studio** in the admin console (`/ui/`): edit in the browser.
-- **HTTP API**: pull, edit locally, push back with a script or `curl`.
+1. In the admin, open **Extension tools** and press **Download all**.
+2. Right-click the zip and choose **Extract All**.
+3. Open a file in a text editor, change it and save it.
+   VS Code is a good free editor. Notepad works too. Do not use Word.
+4. Select everything in the folder, right-click, **Send to**, **Compressed (zipped) folder**.
+5. Back in the admin, press **Upload zip**. You see a list of what changed.
+6. If the list is right, press **Publish**.
 
----
+Every PC gets it within about 5 minutes. Pages that are already open need a reload.
 
-## Way 1 - Code Studio (browser)
 
-1. Open `http://<server>:8787/ui/` and sign in.
-2. Open **Tools**.
-3. Expand a tool and click a file.
-4. Edit the file. Changed files get a dot. The save bar shows how many files changed.
-5. Press **Ctrl+S** (or click **Save**).
-   - The first save asks you to confirm. Tick or untick **Confirm saves** in the
-     toolbar to control later saves.
-   - The server revision goes up. The status bar shows the new revision.
-6. Use the **Diff** button to compare your draft with the saved server copy.
-7. Use **Properties** to change the tool name, version, sites, popup, and other
-   metadata.
-8. To add a file, right-click in the explorer and choose **New file**.
-   To upload files from your PC, use **Upload** or drag files onto a folder.
-9. The extension gets the new tool on its next sync. In the extension hub, click
-   **Refresh tools** to sync now.
+## If something goes wrong
 
-Drafts are saved in your browser while you edit. If you leave the page with unsaved
-changes, the console asks first. On return, a banner offers to restore the draft or
-discard it.
+Open **Extension tools**, click the tool, and press **Restore** on an older version.
+You can also turn a tool off for everyone with its switch.
 
----
+The server checks your zip first. If there is a typing mistake in the code, it tells you
+the file and the line, and nothing is published. It cannot tell if the tool does the
+right thing, so try your change on a page after you publish.
 
-## Way 2 - HTTP API
 
-### 1. Get an admin token
+## What you do not need this for
 
-```bash
-curl -s -X POST http://localhost:8787/api/admin/extension-token \
-  -H "content-type: application/json" \
-  -d '{"password":"YOUR_ADMIN_PASSWORD"}'
-```
+- **Copy messages** (the texts and the menu): change them on the **Copy messages** page.
+- **Small changes**: click a tool, then **Code**. You can edit it right in the browser.
 
-Response:
 
-```json
-{"ok":true,"token":"..."}
-```
+## What is in the folder
 
-Use that token as the `x-admin-token` header on write requests.
+    HOW TO EDIT.txt      this guide
+    versions.json        do not change this one
+    copy-info/           the Copy button
+    fx-console/          driver search (Ctrl+Space)
+    review/              the Review panel and Log Check
+    check-locations/     the maps
 
-### 2. Pull the existing tool
+Every tool folder has a **tool.json** with its settings. The rest is its code.
 
-This read endpoint is public:
+Files you will most likely want:
 
-```bash
-curl -s http://localhost:8787/api/tools/copy-info/source > copy-info.json
-```
+    copy-info/tools/copy-info/content.js            the Copy button on Rtelogs
+    copy-info/tools/copy-info/zms/content.js        the Copy button on ZMS
+    copy-info/tools/copy-info/fortex/content.js     the Copy button on Fortex
+    copy-info/tools/copy-info/styles.css            how it looks
 
-The response has this shape:
+    review/tools/review/review.js                   the Review panel
+    review/tools/review/review.css                  how it looks
+    review/tools/review/engine/rules.js             what Log Check looks for
 
-```json
-{
-  "ok": true,
-  "revision": 12,
-  "updatedAt": "...",
-  "tool": {
-    "id": "copy-info",
-    "name": "Copy Info Button",
-    "sites": ["dash.rtelogs.com"],
-    "contentScripts": [{"matches": ["..."], "js": ["tools/copy-info/content.js"]}],
-    "files": {
-      "tools/copy-info/content.js": "...source text...",
-      "hub/in-hub-flag.js": "...source text..."
-    }
-  }
-}
-```
+    fx-console/tools/fx-console/content.js          the search window on the page
+    fx-console/tools/fx-console/screen/             the search in the side panel
 
-### 3. Make the edit locally
+    check-locations/tools/check-locations/content.js    the maps
+    check-locations/tools/check-locations/styles.css    how they look
 
-Replace a few lines:
+The kinds of files:
 
-```bash
-node - <<'NODE'
-const fs = require('node:fs');
-const data = JSON.parse(fs.readFileSync('copy-info.json', 'utf8'));
-const tool = data.tool;
-const path = 'hub/in-hub-flag.js';
+    .js  .mjs    what the tool does
+    .css         how it looks: colours, sizes, spacing
+    .html        a screen in the side panel
+    .json        settings
 
-tool.files[path] = tool.files[path].replaceAll('old text', 'new text');
-fs.writeFileSync('push.json', JSON.stringify({ files: tool.files }, null, 2));
-NODE
-```
 
-Replace a whole file:
+## tool.json
 
-```bash
-node - <<'NODE'
-const fs = require('node:fs');
-const data = JSON.parse(fs.readFileSync('copy-info.json', 'utf8'));
-const tool = data.tool;
+    id                  the tool's short name. Never change it on an existing tool.
+    name                the name people see
+    tagline             one line about it
+    description         a few lines about it
+    sites               the websites it works on
+    contentScripts      the files that run on the web page
+    backgroundScripts   the files that run behind the scenes
+    popup               the screen in the side panel, or null if it has none
 
-tool.files['hub/in-hub-flag.js'] = fs.readFileSync('new-in-hub-flag.js', 'utf8');
-fs.writeFileSync('push.json', JSON.stringify({ files: tool.files }, null, 2));
-NODE
-```
+In this file, text goes in "quotes", and there is a comma between the lines but not
+after the last one. When you add a file that has to run, add its path here too.
 
-To change metadata too, add fields next to `files`:
-
-```json
-{
-  "name": "Copy Info Button",
-  "version": "1.2.0",
-  "sites": ["dash.rtelogs.com"],
-  "files": { "...": "..." }
-}
-```
-
-You can also send metadata only, without `files`. The server keeps the saved
-files and changes only the fields you send:
-
-```bash
-curl -s -X PUT http://localhost:8787/api/tools/copy-info/source \
-  -H "content-type: application/json" \
-  -H "x-admin-token: YOUR_TOKEN" \
-  -d '{"tagline":"New one-line summary","optIn":true}'
-```
-
-### Properties parity with Code Studio
-
-Every field in the **Properties** panel has an HTTP field with the same name:
-
-| Properties field | JSON field | Type / notes |
-| --- | --- | --- |
-| Tool id | `id` | Cannot change after create. Use it in the URL only. |
-| Name | `name` | Text, required. |
-| Short name | `shortName` | Text, optional. |
-| Version | `version` | Text, for example `1.2.0`. |
-| Tagline | `tagline` | Text, one line. |
-| Description | `description` | Text, may be long. |
-| Sites | `sites` | Array of host names, for example `dash.rtelogs.com`. Do not add a path or wildcard. |
-| Icon | `icon` | One of `wrench`, `truck`, `pin`, `fuel`, `compass`, `box`, `check`, `clock`, `map`, `copy`, `shield`, `bolt`. |
-| Color | `color` | Hex color, for example `#2f6bff`. |
-| Folder | `folder` | Default `tools/<id>`. |
-| Maintenance note | `maintenance` | Text or `null`. Shown in the hub. |
-| Auto-enable | `auto` | Boolean. Default `true`. |
-| Opt-in | `optIn` | Boolean. Default `false`. |
-| Hidden | `hidden` | Boolean. Default `false`. |
-| Built in | `builtIn` | Boolean. Default `false`. |
-| `tool.json` -> `contentScripts` | `contentScripts` | Array of `{ matches, js, css, runAt, world }`. |
-| `tool.json` -> `backgroundScripts` | `backgroundScripts` | Array of file paths. |
-| `tool.json` -> `popup` | `popup` | Path to the popup HTML file, or `null`. |
-| `tool.json` -> `declarativeNetRequestRules` | `declarativeNetRequestRules` | Path to the rules JSON file, or `null`. |
-| Files | `files` | Object that maps file path to source text. Replaces the whole map. |
-
-Example: change all properties at once:
-
-```bash
-curl -s -X PUT http://localhost:8787/api/tools/copy-info/source \
-  -H "content-type: application/json" \
-  -H "x-admin-token: YOUR_TOKEN" \
-  --data-binary '{
-    "name": "Copy Info Button",
-    "shortName": "Copy Info",
-    "version": "1.3.0",
-    "tagline": "Copies driver info to the clipboard",
-    "description": "Adds a button to copy the selected driver.",
-    "sites": ["dash.rtelogs.com"],
-    "icon": "copy",
-    "color": "#2f6bff",
-    "folder": "tools/copy-info",
-    "maintenance": null,
-    "auto": true,
-    "optIn": false,
-    "hidden": false,
-    "builtIn": false,
-    "contentScripts": [
-      { "matches": ["https://dash.rtelogs.com/*"], "js": ["tools/copy-info/content.js"], "css": [] }
-    ],
-    "backgroundScripts": ["tools/copy-info/background.js"],
-    "popup": "tools/copy-info/popup/popup.html",
-    "declarativeNetRequestRules": null
-  }'
-```
-
-Keep only file paths that exist in the tool's `files` map. Replace the paths
-above with the real paths of the tool you edit.
-
-The `tool.json` tab in Code Studio edits the four manifest fields above
-(`contentScripts`, `backgroundScripts`, `popup`, `declarativeNetRequestRules`).
-For terminal edits, send them as top-level JSON fields like in this example.
-If `contentScripts` names a file that is not in `files`, the server rejects the
-push with `400` and explains which path is missing.
-
-### 4. Push it back
-
-```bash
-curl -s -X PUT http://localhost:8787/api/tools/copy-info/source \
-  -H "content-type: application/json" \
-  -H "x-admin-token: YOUR_TOKEN" \
-  --data-binary @push.json
-```
-
-Response:
-
-```json
-{"ok":true,"tool":{"id":"copy-info","name":"Copy Info Button","files":{}},"revision":13}
-```
-
-`POST` works the same as `PUT`.
-
----
 
 ## Add a new tool
 
-Use `POST /api/tools/<id>/source` with metadata and files:
+Make a new folder next to the others, for example `hello`, with these three files.
 
-```bash
-curl -s -X POST http://localhost:8787/api/tools/my-tool/source \
-  -H "content-type: application/json" \
-  -H "x-admin-token: YOUR_TOKEN" \
-  --data-binary @my-tool.json
-```
-
-`my-tool.json` shape:
+`hello/tool.json`
 
 ```json
 {
-  "name": "My Tool",
-  "version": "1.0.0",
-  "tagline": "Short description",
-  "runtime": "remote",
-  "sites": ["example.com"],
+  "id": "hello",
+  "name": "Hello",
+  "tagline": "Shows a small note on Rtelogs",
+  "sites": ["dash.rtelogs.com", "app.rtelogs.com"],
   "contentScripts": [
-    {"matches": ["https://example.com/*"], "js": ["tools/my-tool/content.js"], "css": ["tools/my-tool/content.css"]}
-  ],
-  "backgroundScripts": ["tools/my-tool/background.js"],
-  "files": {
-    "tools/my-tool/content.js": "// content script",
-    "tools/my-tool/content.css": "/* styles */",
-    "tools/my-tool/background.js": "// background script"
-  }
+    { "js": ["content.js"], "css": ["style.css"] }
+  ]
 }
 ```
 
-Rules for the tool id: lowercase letters, numbers, `_` or `-`, max 64 characters.
-The route returns `201` when it creates the tool.
+`hello/content.js`
 
-Import a full tool JSON (single tool, list, or `{ "tools": [...] }`) with:
-
-```bash
-curl -s -X POST http://localhost:8787/api/tools/import \
-  -H "content-type: application/json" \
-  -H "x-admin-token: YOUR_TOKEN" \
-  --data-binary @my-tool.json
+```js
+(() => {
+  const note = document.createElement('div');
+  note.className = 'hello-note';
+  note.textContent = 'Hello from our own tool';
+  document.body.append(note);
+})();
 ```
 
----
+`hello/style.css`
 
-## Important points
+```css
+.hello-note { position: fixed; right: 16px; bottom: 16px; z-index: 9999; padding: 8px 12px; background: #fff; border: 1px solid #ccc; }
+```
 
-- **`files` replaces the whole file map.** Send every file in the tool, not only the
-  edited file. If you send only one file, all other files are removed.
-- **Missing metadata keeps the saved values.** If the body has only `files`, the
-  stored name, sites, scripts and other fields stay as they are.
-- **File references must point at files that exist.** If `contentScripts` or
-  `backgroundScripts` names a missing file, the server rejects the push with `400`
-  and an error message.
-- **Last write wins.** Pull again before you push if someone else may have edited
-  the tool.
-- **Size limit.** `PUT/POST /api/tools/<id>/source` accepts bodies up to 5 MB.
-- **Sync to extensions.** After a push, the server revision goes up. Extensions
-  download the new tool on the next catalog sync, or when you click **Refresh tools**
-  in the hub.
-- **Errors are shown as-is.** If the server returns `400`, `404` or `409`, the
-  response body has `{"ok":false,"error":"..."}`.
+Zip everything and upload it like before. The list says "New tool".
 
----
+New tools can work on Rtelogs, ZMS and Fortex. Any other website needs a new version of
+the extension first.
 
-## Quick check list
 
-1. Get token.
-2. `GET /api/tools/<id>/source` and save the JSON.
-3. Change the files in `tool.files`.
-4. Build `{ "files": ... }` and keep all files.
-5. `PUT /api/tools/<id>/source` with `x-admin-token`.
-6. Check the response has `"ok": true` and a higher `revision`.
-7. Click **Refresh tools** in the extension hub.
+## Good to know
+
+- **Nothing is deleted by an upload.** If a tool is not in your zip, it stays as it is. To
+  delete a tool, click it in the admin and choose **Delete this tool**.
+- **A file you delete inside a tool folder is deleted.** The list shows it as "removed".
+- **One mistake stops the whole upload.** Either everything is published or nothing.
+- **Download a new copy each time.** If someone published after you downloaded, the server
+  says so and does not overwrite their work.
+- **Some files are in more than one tool**, such as `shared/server-config.js`. Each tool
+  has its own copy. If you change one, look if the others need the same change.
+- **Only text files.** Pictures have to be .svg.
+- **Never write passwords or keys in a tool.** The code goes to every PC and is not secret.
+- **Only upload code you trust.** It runs on every PC of the team, on the pages where they
+  are signed in.

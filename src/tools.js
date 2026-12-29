@@ -143,7 +143,7 @@ function touched(id) {
   setMeta('tools', { revision: toolsState().revision + 1, updatedAt: at });
 }
 
-function changesBetween(before, after) {
+export function changesBetween(before, after) {
   const names = new Set([...Object.keys(before.files), ...Object.keys(after.files)]);
   const out = [...names].filter((name) => before.files[name] !== after.files[name])
     .map((name) => ({ file: name, kind: !(name in before.files) ? 'added' : !(name in after.files) ? 'removed' : 'changed' }));

@@ -1,12 +1,14 @@
 // Rtelogs: the saved sign-ins, the company and driver list, and logs.
 import { createHash } from 'node:crypto';
 import { all, get, meta, run, setMeta, tx } from './db.js';
-import { Oops } from './errors.js';
+import { Oops, need } from './errors.js';
+import { note } from './log.js';
 import { settings } from './settings.js';
 import { tell } from './live.js';
 
 const TIMEOUT_MS = 20000;
-const BUILD_EVERY_MS = 6 * 36e5;
+const LIST_MINUTES = [0, 30, 60, 120, 180, 360, 720, 1440]; // 0: only with the button
+const RETRY_MS = 10 * 60000;
 const PAUSE_MS = 250;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -169,12 +171,23 @@ function hashOf(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
 }
 
+export const listEvery = () => meta('listEvery', 360);
+export function setListEvery(minutes, who) {
+  need(LIST_MINUTES.includes(minutes), 'Pick how often the list is updated.');
+  if (minutes === listEvery()) return;
+  setMeta('listEvery', minutes);
+  note(who, 'Changed', 'the driver list update', minutes === 0 ? 'Only by hand' : minutes < 60 ? `Every ${minutes} minutes` : minutes === 60 ? 'Every hour' : `Every ${minutes / 60} hours`);
+  checkListAge();
+}
+function checkListAge() {
+  const every = listEvery() * 60000;
+  const now = Date.now();
+  const tried = get('SELECT MAX(at) AS at FROM list_builds').at || 0;
+  if (every && now - (meta('list')?.builtAt || 0) >= every && now - tried >= RETRY_MS && hasSignIn()) buildList();
+}
 export function startListSchedule() {
-  const tick = () => {
-    if (Date.now() - (meta('list')?.builtAt || 0) > BUILD_EVERY_MS && hasSignIn()) buildList();
-  };
-  tick();
-  setInterval(tick, 10 * 60000).unref();
+  checkListAge();
+  setInterval(checkListAge, 60000).unref();
 }
 
 // ---- Logs ----------------------------------------------------------------------------

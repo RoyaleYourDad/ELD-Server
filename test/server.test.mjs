@@ -461,3 +461,14 @@ test('PCs: who was signed in, when, and what they did there', async () => {
   assert.equal((await good('GET', '/api/work', null, on(PC))).pc, 'Front desk');
   assert.ok((await good('GET', '/api/admin/activity')).feed.some((w) => w.pc === 'Front desk'));
 });
+
+test('how often the driver list updates', async () => {
+  const every = async () => (await good('GET', '/api/admin/server')).listEvery;
+  assert.equal(await every(), 360);
+  for (const minutes of [5, -1, '60', null]) assert.equal((await call('PUT', '/api/admin/list-every', { minutes })).status, 400);
+  await good('PUT', '/api/admin/list-every', { minutes: 60 });
+  assert.equal(await every(), 60);
+  await good('PUT', '/api/admin/list-every', { minutes: 0 });
+  assert.equal(await every(), 0);
+  assert.deepEqual((await good('GET', '/api/admin/log?search=driver%20list%20update')).log.map((l) => l.detail), ['Only by hand', 'Every hour']);
+});

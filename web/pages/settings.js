@@ -3,6 +3,7 @@ import { act, api, app, ask, draw, toast } from '../store.js';
 import { officeText, syncNow } from './team.js';
 import { heading } from '../grid.js';
 
+const LIST_EVERY = [[30, 'Every 30 minutes'], [60, 'Every hour'], [120, 'Every 2 hours'], [180, 'Every 3 hours'], [360, 'Every 6 hours'], [720, 'Every 12 hours'], [1440, 'Once a day'], [0, 'Only by hand']];
 let data = null;
 let build = null;
 let passwordOpen = false;
@@ -74,14 +75,14 @@ function view() {
   const setTheme = (value) => { if (value) localStorage.theme = value; else delete localStorage.theme; applyTheme(); draw(); };
   const working = signIns.filter((s) => !s.expired_at);
   const others = sessions.filter((s) => !s.current);
-  const listText = build.running ? `Updating now${build.total ? `: company ${build.done} of ${build.total}` : ''}…` : list ? `Updated ${ago(list.builtAt)}. It updates by itself every 6 hours.` : 'Not loaded yet.';
+  const listText = build.running ? `Updating now${build.total ? `: company ${build.done} of ${build.total}` : ''}…` : list ? `Updated ${ago(list.builtAt)}.${data.listEvery ? '' : ' It only updates when you press Update now.'}` : 'Not loaded yet.';
   return [
     heading('Settings'),
     !data.accessKey && h('p', { class: 'notice' }, 'Anyone who can reach this server over the network can read your team list and driver list without a password. This matters if the server is open to the internet.'),
     group('Rtelogs',
       row('Rtelogs login used by the server', working.length ? 'The server needs one person\'s Rtelogs login to read drivers and logs. People are added here by themselves when they open Rtelogs with the extension.' : 'Nobody is connected. Someone on your team has to open Rtelogs with the extension once.',
         working.length > 0 && h('select', { 'aria-label': 'Which login the server uses', value: portalAccount || '', onchange: (event) => act(() => api('PUT', '/portal-account', { email: event.target.value || null }), 'Saved.', reload) }, h('option', { value: '' }, `Newest (${working[0].name || working[0].email})`), signIns.map((s) => h('option', { key: s.email, value: s.email }, `${s.name || s.email}${s.expired_at ? ' (expired)' : ''}`)))),
-      row('Driver list', [listText, builds[0]?.error && h('span', { class: 'bad' }, ` The last update failed: ${builds[0].error}`), builds[0]?.skipped > 0 && ` ${plural(builds[0].skipped, 'company', 'companies')} did not answer and kept their old drivers.`], h('button', { type: 'button', disabled: build.running || !working.length, onclick: () => act(() => api('POST', '/list')) }, 'Update now')),
+      row('Driver list', [listText, builds[0]?.error && h('span', { class: 'bad' }, ` The last update failed: ${builds[0].error}`), builds[0]?.skipped > 0 && ` ${plural(builds[0].skipped, 'company', 'companies')} did not answer and kept their old drivers.`], h('select', { 'aria-label': 'How often the driver list updates', value: String(data.listEvery), onchange: (event) => act(() => api('PUT', '/list-every', { minutes: Number(event.target.value) }), 'Saved.', reload) }, LIST_EVERY.map(([minutes, name]) => h('option', { value: String(minutes), key: minutes }, name))), h('button', { type: 'button', disabled: build.running || !working.length, onclick: () => act(() => api('POST', '/list')) }, 'Update now')),
       row('Check all logs every day', 'The server looks for log problems by itself, so Log problems is up to date when your team starts.',
         h('select', { 'aria-label': 'Time of the daily check', disabled: !autoCheck.on, value: String(autoCheck.hour), onchange: (event) => act(() => api('PUT', '/auto-check', { on: autoCheck.on, hour: Number(event.target.value) }), 'Saved.', reload) }, Array.from({ length: 24 }, (_, i) => h('option', { value: String(i), key: i }, `at ${clock(new Date().setHours(i, 0, 0, 0))}`))),
         h('input', { type: 'checkbox', role: 'switch', checked: autoCheck.on, 'aria-label': 'Check all logs every day', onchange: (event) => act(() => api('PUT', '/auto-check', { on: event.target.checked, hour: autoCheck.hour }), event.target.checked ? `Logs are checked every day at ${clock(new Date().setHours(autoCheck.hour, 0, 0, 0))}.` : 'The daily check is off.', reload) }))),

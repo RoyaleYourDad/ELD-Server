@@ -426,3 +426,38 @@ test('people remove only the notes they wrote', async () => {
   await good('POST', `/api/admin/log/${log.id}/undo`);
   assert.ok((await good('GET', `/api/work/drivers/${uid}`, null, headers)).notes.some((n) => n.body === 'second'));
 });
+
+test('PCs: who was signed in, when, and what they did there', async () => {
+  const PC = 'a'.repeat(32);
+  const on = (key) => ({ ...ANA, cookie: '', 'x-eld-admin': '', 'x-eld-pc': key, 'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/143.0.0.0 Safari/537.36' });
+  assert.equal((await good('GET', '/api/admin/pcs')).pcs.length, 0, 'older copies of the tools send no PC');
+  assert.equal((await good('GET', '/api/work', null, on(PC))).pc, 'PC 1');
+  await good('GET', '/api/work', null, on('wrong'));
+  await good('GET', '/api/work', null, { ...on(PC), 'x-lr-token': 'x'.repeat(20) }).then(() => assert.fail(), () => {});
+  portal.expired.delete(GOOD);
+  await good('POST', '/api/registry/handoff', { email: 'ana@test.example', token: GOOD, host: '' }, on('b'.repeat(32)));
+  await good('POST', '/api/work/checks', checkOf([finding('EH-001', Date.now() - HOUR)]), on(PC));
+  await good('POST', '/api/work/drivers/c1-d0/notes', { body: 'from PC one' }, on(PC));
+  const { problems } = await good('GET', '/api/work/drivers/c1-d0', null, on(PC));
+  await good('PATCH', `/api/work/problems/${problems.at(-1).id}`, { take: true }, on(PC));
+  await good('POST', '/api/admin/drivers/c1-d0/notes', { body: 'from the admin' });
+
+  const list = await good('GET', '/api/admin/pcs');
+  assert.deepEqual(list.pcs.map((p) => [p.name, p.system, p.inUse, p.checks]), [['PC 1', 'Windows, Chrome 143', true, 1], ['PC 2', 'Windows, Chrome 143', true, 0]]);
+  assert.equal(list.sessions.length, 2);
+  assert.ok(list.work.some((w) => w.kind === 'check' && w.pcId === list.pcs[0].id));
+  const page = await good('GET', `/api/admin/pcs/${list.pcs[0].id}`);
+  assert.deepEqual([page.sessions.length, page.sessions[0].checks, page.sessions[0].drivers, page.sessions[0].changes], [1, 1, 1, 2]);
+  const { actions } = await good('GET', `/api/admin/pc-sessions/${page.sessions[0].id}`);
+  assert.deepEqual(actions.map((a) => a.kind), ['check', 'fixed', 'change', 'change']);
+  assert.match(actions[0].driver, /First0/);
+  assert.match(actions[2].text, /^Added a note on .*"from PC one"$/);
+  assert.match(actions[3].text, /^Will fix a problem on /);
+  assert.equal((await call('GET', '/api/admin/pc-sessions/999')).status, 404);
+
+  await good('PATCH', `/api/admin/pcs/${list.pcs[0].id}`, { name: ' Front  desk ' });
+  assert.equal((await call('PATCH', `/api/admin/pcs/${list.pcs[1].id}`, { name: 'front desk' })).status, 409);
+  assert.equal((await call('PATCH', '/api/admin/pcs/999', { name: 'x' })).status, 404);
+  assert.equal((await good('GET', '/api/work', null, on(PC))).pc, 'Front desk');
+  assert.ok((await good('GET', '/api/admin/activity')).feed.some((w) => w.pc === 'Front desk'));
+});

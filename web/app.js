@@ -6,6 +6,7 @@ import { problems } from './pages/problems.js';
 import { companies, drivers } from './pages/drivers.js';
 import { driver } from './pages/driver.js';
 import { activity } from './pages/activity.js';
+import { pcs } from './pages/pcs.js';
 import { team } from './pages/team.js';
 import { copy } from './pages/copy.js';
 import { tools } from './pages/tools.js';
@@ -15,7 +16,7 @@ import { signIn } from './pages/signin.js';
 import { closeNav, loadNav, navLive, sidebar } from './nav.js';
 import { palette, openPalette } from './palette.js';
 
-const PAGES = { '': overview, problems, drivers, driver, companies, activity, team, copy, tools, history: changes, settings, fleet: drivers, server: settings }; // the last two: old bookmarks
+const PAGES = { '': overview, problems, drivers, driver, companies, activity, pcs, team, copy, tools, history: changes, settings, fleet: drivers, server: settings }; // the last two: old bookmarks
 const root = document.getElementById('app');
 
 // ---- Drawing -------------------------------------------------------------------------

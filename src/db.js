@@ -99,7 +99,32 @@ const MIGRATIONS = [
     FROM notes n LEFT JOIN drivers d ON d.uid = n.driver_uid;
   UPDATE log SET detail = '"' || json_extract(undo, '$.rows[0].before.body') || '"' WHERE what = 'Removed a note on' AND detail = '' AND json_extract(undo, '$.rows[0].before.body') IS NOT NULL;
   `,
+  // The PCs the team works on, who was signed in there and when, and what was done there.
+  `
+  CREATE TABLE pcs (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, system TEXT NOT NULL DEFAULT '', first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+  CREATE TABLE pc_sessions (id INTEGER PRIMARY KEY, pc_id INTEGER NOT NULL REFERENCES pcs(id) ON DELETE CASCADE, email TEXT NOT NULL, source TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER NOT NULL);
+  CREATE INDEX pc_sessions_pc ON pc_sessions(pc_id, until);
+  CREATE INDEX pc_sessions_until ON pc_sessions(until);
+  ALTER TABLE work ADD COLUMN pc_id INTEGER;
+  ALTER TABLE log ADD COLUMN pc_id INTEGER;
+  ALTER TABLE log ADD COLUMN email TEXT;
+  ALTER TABLE log ADD COLUMN source TEXT;
+  CREATE INDEX work_pc ON work(pc_id, at) WHERE pc_id IS NOT NULL;
+  CREATE INDEX log_pc ON log(pc_id, at) WHERE pc_id IS NOT NULL;
+  `,
 ];
+
+// The PC, person and app the current request came from: { pc, email, source }, so everything it saves can be tied to it.
+let pcNow = {};
+export const currentPc = () => pcNow;
+export function onPc(now, work) {
+  pcNow = now;
+  try {
+    return work();
+  } finally {
+    pcNow = {};
+  }
+}
 
 const statements = new Map();
 function prepare(sql) {

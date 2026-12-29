@@ -1,4 +1,4 @@
-import { COMPANY, all, get, run } from './db.js';
+import { COMPANY, all, currentPc, get, run } from './db.js';
 import { Oops, need } from './errors.js';
 import { undoable } from './log.js';
 import { bumpConfig } from './copy.js';
@@ -97,7 +97,7 @@ export function pulse(email, source, n = 0, at = Date.now()) {
   run('INSERT INTO pulse VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n', email, source, Math.floor(at / SLOT_MS), n);
 }
 export function addWork({ at = Date.now(), email, driver, kind, n = 1, alarms = 0, source }) {
-  run('INSERT INTO work (at, email, driver_uid, kind, n, alarms, source) VALUES (?, ?, ?, ?, ?, ?, ?)', at, email || '', driver, kind, n, alarms, source);
+  run('INSERT INTO work (at, email, driver_uid, kind, n, alarms, source, pc_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', at, email || '', driver, kind, n, alarms, source, currentPc().pc ?? null);
 }
 const keyOf = (email, source) => `${source}|${email}`;
 

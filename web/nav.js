@@ -4,7 +4,7 @@ import { act, api, app, draw, link, route } from './store.js';
 import { openPalette } from './palette.js';
 
 export const MENU = [
-  ['Operations', [['/', 'Overview'], ['/problems', 'Log problems', 'problems'], ['/drivers', 'Drivers', 'drivers'], ['/companies', 'Companies', 'companies'], ['/activity', 'Activity']]],
+  ['Operations', [['/', 'Overview'], ['/problems', 'Log problems', 'problems'], ['/drivers', 'Drivers', 'drivers'], ['/companies', 'Companies', 'companies'], ['/activity', 'Activity'], ['/pcs', 'PCs']]],
   ['Management', [['/team', 'Team', 'people'], ['/copy', 'Copy messages'], ['/tools', 'Extension tools']]],
   ['System', [['/history', 'Change history'], ['/settings', 'Settings']]],
 ];

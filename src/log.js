@@ -1,5 +1,5 @@
 // The change log, and undo.
-import { all, get, meta, run, setMeta, tx } from './db.js';
+import { all, currentPc, get, meta, run, setMeta, tx } from './db.js';
 import { Oops } from './errors.js';
 import { tell } from './live.js';
 
@@ -19,8 +19,9 @@ export function takeUndo() {
 }
 
 export function note(who, what, target = '', detail = '', undo = null) {
-  const { lastInsertRowid } = run('INSERT INTO log (at, who, what, target, detail, undo) VALUES (?, ?, ?, ?, ?, ?)',
-    Date.now(), who, what, target, detail, undo ? JSON.stringify(undo) : null);
+  const { pc = null, email = null, source = null } = currentPc();
+  const { lastInsertRowid } = run('INSERT INTO log (at, who, what, target, detail, undo, pc_id, email, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    Date.now(), who, what, target, detail, undo ? JSON.stringify(undo) : null, pc, email, source);
   if (undo) lastUndo = Number(lastInsertRowid);
   tell('server');
 }

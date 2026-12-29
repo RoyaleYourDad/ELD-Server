@@ -27,6 +27,7 @@ const people = () => [
 ];
 const lines = [
   { id: 'at', name: 'Time', down: true, value: (w) => w.at, csv: (w) => new Date(w.at).toLocaleString('en-US'), cell: (w) => stamp(w.at) }, { id: 'who', name: 'Person', value: (w) => w.who }, { id: 'app', name: 'App', value: (w) => APPS[w.source] },
+  { id: 'pc', name: 'PC', value: (w) => w.pc, cell: (w) => (w.pcId ? link(`/pcs/${w.pcId}`, { class: 'name second' }, w.pc) : h('span', { class: 'soft' }, '–')) },
   { id: 'driver', name: 'Driver', value: (w) => w.driver, cell: (w) => link(`/driver/${encodeURIComponent(w.driverUid)}`, { class: 'name' }, w.driver) }, { id: 'company', name: 'Company', class: 'clip', value: (w) => w.company }, { id: 'what', name: 'Action', value: lineText },
 ];
 
@@ -37,7 +38,7 @@ function view() {
     heading('Activity', log ? 'Every action. Work by one person on one driver within 15 minutes is one line.' : 'Work per person. Rtelogs and ZMS are counted separately.', h('button', { type: 'button', onclick: () => exportCsv(log ? 'activity-log' : 'activity-by-person', log ? lines : people(), rows) }, 'Export')),
     h('div', { class: 'toolbar' }, tabs('View', [['', 'By person'], ['log', 'All actions']], log ? 'log' : '', (id) => go(id ? '/activity/log' : '/activity')), choose('Period', period, PERIODS, async (value) => { period = value; firstPage('log'); await load(); draw(); }),
       log && [searchBox('Search person, driver or company', filter.search, set('search')), choose('Person', filter.who, [['', 'All'], ...[...new Set(feed.map((w) => w.who))].sort().map((name) => [name, name])], set('who')), choose('App', filter.app, [['', 'Both'], ...Object.entries(APPS)], set('app')), choose('Action', filter.kind, [['', 'All'], ...Object.entries(KINDS)], set('kind'))]),
-    log ? grid({ id: 'log', keyOf: (w) => `${w.at}${w.email}${w.driverUid}${w.kind}`, columns: lines, rows, sort: 'at', down: true, what: ['action'], none: feed.length ? 'Nothing matches these filters.' : 'Nothing happened in this period.' })
+    log ? grid({ id: 'log', keyOf: (w) => `${w.at}${w.email}${w.driverUid}${w.kind}${w.pcId}`, columns: lines, rows, sort: 'at', down: true, what: ['action'], none: feed.length ? 'Nothing matches these filters.' : 'Nothing happened in this period.' })
       : grid({ id: 'people', columns: people(), rows, sort: 'seen', down: true, size: 100, what: ['person', 'people'] }),
   ];
 }

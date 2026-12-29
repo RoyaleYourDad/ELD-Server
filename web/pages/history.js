@@ -27,7 +27,7 @@ function grouped() {
 }
 
 const view = () => [
-  heading('Change history', 'Changes made in this console, and notes added or removed by the team. Changes to the team, copy messages and notes can be undone.'),
+  heading('Change history', 'Changes made in this console, and notes and problems changed by the team. Changes to the team, copy messages and notes can be undone.'),
   h('div', { class: 'toolbar' }, searchBox('Search the history', search, find)),
   h('div', { class: 'gridbox' }, h('div', { class: 'scroll' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Time', 'Person', 'Change', 'Item', 'Details', ''].map((name, i) => h('th', { key: i, scope: 'col' }, name)))),
     h('tbody', {}, grouped().map((l) => h('tr', { key: l.id, class: l.undone_at ? 'undone' : null }, h('td', {}, stamp(l.at)), h('td', {}, l.who), h('td', {}, l.what, l.times > 1 && ` (${l.times} times)`), h('td', {}, pretty(l.target)), h('td', { class: 'wide soft' }, l.detail !== 'From the old server' && l.detail),

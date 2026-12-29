@@ -7,6 +7,7 @@ import { tell } from './live.js';
 import { APPS, addWork, findByAnyEmail, pulse } from './people.js';
 import { knowZmsDriver } from './marks.js';
 import { fetchLog, withSignIn } from './portal.js';
+import { dropOldSessions } from './pcs.js';
 
 const DAY = 864e5;
 const SEVERITIES = ['high', 'medium', 'low'];
@@ -15,7 +16,7 @@ const time = (value) => {
   const ms = typeof value === 'number' ? value : Date.parse(value);
   return Number.isFinite(ms) && ms > 0 && ms < 4e12 ? Math.round(ms) : null;
 };
-const nameOf = (d) => [d.first_name, d.last_name].filter(Boolean).join(' ') || d.username || (d.source === 'zms' ? `ZMS driver ${d.uid}` : 'Unknown driver');
+export const nameOf = (d) => [d.first_name, d.last_name].filter(Boolean).join(' ') || d.username || (d.source === 'zms' ? `ZMS driver ${d.uid}` : 'Unknown driver');
 
 // ---- Saving a check --------------------------------------------------------------
 
@@ -104,6 +105,13 @@ export function changeProblem(id, { state, takenBy }, { email = null, who, quiet
   if (!quiet) tell('board', { driver: p.driver_uid });
 }
 
+// A change made in the Review panel goes to the history too.
+export function noteProblemChange(id, { state, take }, who) {
+  const p = get('SELECT p.title, d.* FROM problems p LEFT JOIN drivers d ON d.uid = p.driver_uid WHERE p.id = ?', id);
+  const what = state === 'ignored' ? 'Ignored a problem on' : state === 'fixed' ? 'Fixed a problem on' : state === 'open' ? 'Reopened a problem on' : take === true ? 'Will fix a problem on' : take === false ? 'Gave back a problem on' : null;
+  if (what) note(who, what, nameOf(p), p.title);
+}
+
 // The same change to many problems at once.
 export function changeProblems(ids, { state, personId }, who) {
   need(Array.isArray(ids) && ids.length && ids.length <= 5000 && ids.every(Number.isInteger), 'Pick at least one problem.');
@@ -181,9 +189,9 @@ export function feed(since, limit = 80, until = Date.now() + 1000) {
   const names = new Map(all('SELECT name, email, zms_email FROM people').flatMap((p) => [[p.email, p.name], [p.zms_email, p.name]]));
   const lines = [];
   const newest = new Map();
-  for (const row of all(`SELECT w.*, w.driver_uid AS uid, d.first_name, d.last_name, d.username, ${COMPANY} FROM work w LEFT JOIN drivers d ON d.uid = w.driver_uid
-    LEFT JOIN companies c ON c.uid = d.company_uid WHERE w.at >= ? AND w.at < ? ORDER BY w.at DESC LIMIT 20000`, since, until)) {
-    const key = [row.email, row.source, row.driver_uid, row.kind].join('|');
+  for (const row of all(`SELECT w.*, w.driver_uid AS uid, d.first_name, d.last_name, d.username, p.name AS pc, ${COMPANY} FROM work w LEFT JOIN drivers d ON d.uid = w.driver_uid
+    LEFT JOIN companies c ON c.uid = d.company_uid LEFT JOIN pcs p ON p.id = w.pc_id WHERE w.at >= ? AND w.at < ? ORDER BY w.at DESC LIMIT 20000`, since, until)) {
+    const key = [row.email, row.source, row.driver_uid, row.kind, row.pc_id].join('|');
     const same = newest.get(key);
     if (same && same.first - row.at < 15 * 60000) {
       same.n = row.kind === 'check' ? same.n : same.n + row.n;
@@ -192,7 +200,7 @@ export function feed(since, limit = 80, until = Date.now() + 1000) {
       continue;
     }
     if (lines.length >= limit) break;
-    lines.push({ source: row.source, at: row.at, first: row.at, email: row.email, who: names.get(row.email) || row.email || 'Server', driverUid: row.driver_uid, driver: row.first_name === null ? 'a driver no longer on the list' : nameOf(row), company: row.company, kind: row.kind, n: row.n, alarms: row.alarms });
+    lines.push({ pcId: row.pc_id, pc: row.pc, source: row.source, at: row.at, first: row.at, email: row.email, who: names.get(row.email) || row.email || 'Server', driverUid: row.driver_uid, driver: row.first_name === null ? 'a driver no longer on the list' : nameOf(row), company: row.company, kind: row.kind, n: row.n, alarms: row.alarms });
     newest.set(key, lines.at(-1));
   }
   return lines;
@@ -364,6 +372,7 @@ export function startDailyCheck() {
 export function dropOldWork() {
   const now = Date.now();
   run('DELETE FROM work WHERE at < ?', now - 180 * DAY);
+  dropOldSessions(now - 180 * DAY);
   run('DELETE FROM pulse WHERE slot < ?', Math.floor((now - 180 * DAY) / 600000));
   run("DELETE FROM problems WHERE state <> 'open' AND closed_at < ?", now - 180 * DAY);
   run('DELETE FROM log WHERE at < ?', now - 365 * DAY);

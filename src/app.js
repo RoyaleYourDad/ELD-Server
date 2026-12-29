@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { DB_FILE, db, all, get, meta, run, setMeta } from './db.js';
+import { DB_FILE, db, all, get, meta, onPc, run, setMeta } from './db.js';
 import { Oops, need } from './errors.js';
 import { ROOT, settings } from './settings.js';
 import * as auth from './auth.js';
 import * as checks from './checks.js';
 import * as copy from './copy.js';
 import * as office from './office.js';
+import * as pcs from './pcs.js';
 import * as people from './people.js';
 import * as portal from './portal.js';
 import * as tools from './tools.js';
@@ -127,60 +128,65 @@ app.post('/api/registry/handoff', limit(30, byIp), body('64kb'), async (req, res
   const saved = portal.session(email);
   const same = saved && saved.token === token && !saved.expired_at;
   people.pulse(email, 'rtelogs');
-  if (same && now - saved.updated_at < REUSE_MS) return res.json({ ok: true, deduped: true });
+  if (same && now - saved.updated_at < REUSE_MS) {
+    pcs.seen(req, email, 'rtelogs');
+    return res.json({ ok: true, deduped: true });
+  }
   const recheck = !same || now - saved.checked_at > RECHECK_MS;
   if (recheck && !settings.handoffTrust && !(await portal.tokenWorks(token))) throw new Oops(400, 'token rejected');
   checkOwner(); // someone else may have signed in while Rtelogs was asked
   const first = !portal.hasSignIn();
   run(`INSERT INTO portal_sessions VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT (email) DO UPDATE SET token = excluded.token, host = excluded.host,
     updated_at = excluded.updated_at, checked_at = excluded.checked_at, expired_at = NULL`, email, token, host, now, recheck ? now : saved.checked_at);
+  pcs.seen(req, email, 'rtelogs');
   tell('team');
   res.json({ ok: true });
   if (first) portal.buildList();
 });
 
 const byPerson = limit(120, (req) => `${byIp(req)}|${req.get('x-lr-email') || ''}`);
-app.get('/api/lr/marks', byPerson, (req, res) => {
-  const { email, source } = staff(req);
+// Who is asking and on which PC. What the work saves is tied to that PC.
+const fromTeam = (work) => (req, res) => {
+  const person = staff(req);
+  const pc = pcs.seen(req, person.email, person.source);
+  return onPc({ ...person, pc }, () => work(req, res, { ...person, pc }));
+};
+app.get('/api/lr/marks', byPerson, fromTeam((req, res, { email, source }) => {
   const { etag, body: marks } = marksOf(email, source);
   res.set('etag', etag);
   if (req.get('if-none-match') === etag) return res.status(304).end();
   res.json(marks);
-});
-app.put('/api/lr/marks', byPerson, body('2mb'), (req, res) => {
-  const { email, source } = staff(req);
+}));
+app.put('/api/lr/marks', byPerson, body('2mb'), fromTeam((req, res, { email, source }) => {
   res.json(saveMarks(email, source, req.body || {}));
-});
+}));
 
 // New in this server: shared checks, problems and notes.
-app.post('/api/work/checks', byPerson, body('1mb'), (req, res) => {
-  const { email, source } = staff(req);
+app.post('/api/work/checks', byPerson, body('1mb'), fromTeam((req, res, { email, source }) => {
   const result = checks.saveCheck({ ...req.body, source }, email);
   res.json({ ...checks.driverForTool(String(req.body.driver.uid).trim(), email), ...result });
-});
-app.get('/api/work', byPerson, (req, res) => res.json(checks.workFor(staff(req).email)));
-app.get('/api/work/drivers/:uid', byPerson, (req, res) => res.json(checks.driverForTool(req.params.uid, staff(req).email)));
-app.post('/api/work/drivers/:uid/notes', byPerson, body('16kb'), (req, res) => {
-  const { email } = staff(req);
+}));
+app.get('/api/work', byPerson, fromTeam((req, res, { email, pc }) => res.json({ ...checks.workFor(email), pc: pcs.nameOfPc(pc) })));
+app.get('/api/work/drivers/:uid', byPerson, fromTeam((req, res, { email }) => res.json(checks.driverForTool(req.params.uid, email))));
+app.post('/api/work/drivers/:uid/notes', byPerson, body('16kb'), fromTeam((req, res, { email }) => {
   checks.addNote(req.params.uid, req.body?.body, people.findByAnyEmail(email)?.name || email);
   takeUndo(); // the admin page must not offer to undo this
   res.json(checks.driverForTool(req.params.uid, email));
-});
-app.delete('/api/work/notes/:id', byPerson, (req, res) => {
-  const { email } = staff(req);
+}));
+app.delete('/api/work/notes/:id', byPerson, fromTeam((req, res, { email }) => {
   const name = people.findByAnyEmail(email)?.name || email;
   const row = get('SELECT driver_uid FROM notes WHERE id = ?', id(req));
   checks.removeNote(id(req), name, name);
   takeUndo();
   res.json(checks.driverForTool(row.driver_uid, email));
-});
-app.patch('/api/work/problems/:id', byPerson, body('4kb'), (req, res) => {
-  const { email } = staff(req);
+}));
+app.patch('/api/work/problems/:id', byPerson, body('4kb'), fromTeam((req, res, { email }) => {
   const me = people.findByAnyEmail(email);
   const { state, take } = req.body || {};
   checks.changeProblem(id(req), { state, takenBy: take === undefined ? undefined : take ? me?.id : null }, { email, who: me?.name || email });
+  checks.noteProblemChange(id(req), { state, take }, me?.name || email);
   res.json({ ok: true });
-});
+}));
 
 // ---- Signing in to the admin -------------------------------------------------------------------
 
@@ -253,6 +259,10 @@ admin.delete('/checks', (req, res) => { checks.stopChecks(); ok(res); });
 admin.get('/team', (req, res) => {
   ok(res, { zms: checks.zmsState(), office: office.officeState(), people: people.team(period(req)), portalAccount: meta('portalAccount') });
 });
+admin.get('/pcs', (req, res) => ok(res, pcs.pcList(period(req))));
+admin.get('/pcs/:id', (req, res) => ok(res, { pc: pcs.onePc(id(req)), sessions: pcs.sessions({ ...period(req), pc: id(req) }) }));
+admin.get('/pc-sessions/:id', (req, res) => ok(res, { actions: pcs.actionsOf(id(req)) }));
+admin.patch('/pcs/:id', body('4kb'), (req, res) => { pcs.renamePc(id(req), req.body?.name, WHO); ok(res); });
 admin.get('/people/:id/work', (req, res) => ok(res, { work: people.personDays(id(req), Date.now() - 14 * 864e5) }));
 admin.post('/people', body('256kb'), (req, res) => (Array.isArray(req.body?.rows) ? ok(res, people.addMany(req.body.rows, WHO)) : ok(res, { id: people.addPerson(req.body || {}, WHO) })));
 admin.patch('/people/:id', body('16kb'), (req, res) => { people.changePerson(id(req), req.body || {}, WHO); ok(res); });

@@ -397,3 +397,17 @@ test('the office sync adds new employees and changes nothing else', async () => 
   await good('DELETE', '/api/admin/office');
   assert.equal((await state()).connected, false);
 });
+
+test('people remove only the notes they wrote', async () => {
+  const headers = { 'x-lr-email': 'ana@test.example', 'x-lr-token': GOOD, cookie: '', 'x-eld-admin': '' };
+  const { drivers } = await good('GET', '/api/admin/fleet');
+  const uid = encodeURIComponent(drivers[0].uid);
+  const mine = await good('POST', `/api/work/drivers/${uid}/notes`, { body: 'mine to remove' }, headers);
+  const { id: theirs } = await good('POST', `/api/admin/drivers/${uid}/notes`, { body: 'from the admin' });
+  const id = mine.notes.find((n) => n.body === 'mine to remove').id;
+  assert.equal((await call('DELETE', `/api/work/notes/${theirs}`, null, headers)).status, 403);
+  assert.equal((await call('DELETE', `/api/work/notes/${id}`, null, { ...headers, 'x-lr-token': 'x'.repeat(20) })).status >= 400, true);
+  const after = await good('DELETE', `/api/work/notes/${id}`, null, headers);
+  assert.deepEqual([after.notes.some((n) => n.id === id), after.notes.some((n) => n.id === theirs)], [false, true]);
+  assert.equal((await call('DELETE', `/api/work/notes/${id}`, null, headers)).status, 404);
+});

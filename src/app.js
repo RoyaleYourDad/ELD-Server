@@ -165,6 +165,13 @@ app.post('/api/work/drivers/:uid/notes', byPerson, body('16kb'), (req, res) => {
   checks.addNote(req.params.uid, req.body?.body, people.findByAnyEmail(email)?.name || email);
   res.json(checks.driverForTool(req.params.uid, email));
 });
+app.delete('/api/work/notes/:id', byPerson, (req, res) => {
+  const { email } = staff(req);
+  const name = people.findByAnyEmail(email)?.name || email;
+  const row = get('SELECT driver_uid FROM notes WHERE id = ?', id(req));
+  checks.removeNote(id(req), name, name);
+  res.json(checks.driverForTool(row.driver_uid, email));
+});
 app.patch('/api/work/problems/:id', byPerson, body('4kb'), (req, res) => {
   const { email } = staff(req);
   const me = people.findByAnyEmail(email);

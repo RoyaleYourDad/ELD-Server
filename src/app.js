@@ -7,6 +7,7 @@ import { ROOT, settings } from './settings.js';
 import * as auth from './auth.js';
 import * as checks from './checks.js';
 import * as copy from './copy.js';
+import * as office from './office.js';
 import * as people from './people.js';
 import * as portal from './portal.js';
 import * as tools from './tools.js';
@@ -198,7 +199,7 @@ function status() {
   return {
     login: used ? { name: used.name || used.email, at: used.updated_at } : null, list: meta('list'), build: portal.progress,
     listError: get('SELECT error FROM list_builds ORDER BY at DESC LIMIT 1')?.error || null,
-    tools: tools.toolList().map((t) => ({ id: t.id, name: t.meta.name, paused: t.paused })), autoCheck: checks.autoCheck(), zms: checks.zmsState(), backupAt: backups()[0]?.at || null,
+    tools: tools.toolList().map((t) => ({ id: t.id, name: t.meta.name, paused: t.paused })), autoCheck: checks.autoCheck(), zms: checks.zmsState(), office: office.officeState(), backupAt: backups()[0]?.at || null,
   };
 }
 
@@ -209,8 +210,8 @@ const period = (req) => ({ from: Number(req.query.from) || Date.now() - 864e5, t
 // The numbers and states beside the menu.
 admin.get('/nav', (req, res) => {
   const { drivers } = checks.summary(0);
-  const { login, zms } = status();
-  ok(res, { drivers: drivers + zms.drivers, companies: get('SELECT COUNT(*) AS n FROM companies WHERE active = 1').n, people: get('SELECT COUNT(*) AS n FROM people').n, problems: get("SELECT COUNT(*) AS n FROM problems WHERE state = 'open'").n, rtelogs: login, zms, queue: checks.queueState() });
+  const { login, zms, office: site } = status();
+  ok(res, { drivers: drivers + zms.drivers, companies: get('SELECT COUNT(*) AS n FROM companies WHERE active = 1').n, people: get('SELECT COUNT(*) AS n FROM people').n, problems: get("SELECT COUNT(*) AS n FROM problems WHERE state = 'open'").n, rtelogs: login, zms, office: site.connected ? site : null, queue: checks.queueState() });
 });
 admin.get('/overview', (req, res) => {
   const { from, to } = period(req);
@@ -241,7 +242,7 @@ admin.post('/checks', body('256kb'), (req, res) => {
 admin.delete('/checks', (req, res) => { checks.stopChecks(); ok(res); });
 
 admin.get('/team', (req, res) => {
-  ok(res, { zms: checks.zmsState(), people: people.team(period(req)), portalAccount: meta('portalAccount') });
+  ok(res, { zms: checks.zmsState(), office: office.officeState(), people: people.team(period(req)), portalAccount: meta('portalAccount') });
 });
 admin.get('/people/:id/work', (req, res) => ok(res, { work: people.personDays(id(req), Date.now() - 14 * 864e5) }));
 admin.post('/people', body('256kb'), (req, res) => (Array.isArray(req.body?.rows) ? ok(res, people.addMany(req.body.rows, WHO)) : ok(res, { id: people.addPerson(req.body || {}, WHO) })));
@@ -301,9 +302,13 @@ const backups = () => (fs.existsSync(BACKUPS) ? fs.readdirSync(BACKUPS).filter((
 
 admin.get('/server', (req, res) => ok(res, {
   startedAt, dbSize: ['', '-wal'].reduce((sum, end) => sum + (fs.existsSync(DB_FILE + end) ? fs.statSync(DB_FILE + end).size : 0), 0), backups: backups(), builds: all('SELECT * FROM list_builds ORDER BY at DESC LIMIT 20'), list: meta('list'), build: portal.progress,
-  autoCheck: checks.autoCheck(), sessions: auth.listSessions(req.admin), signIns: signIns(), portalAccount: meta('portalAccount'),
+  autoCheck: checks.autoCheck(), office: office.officeState(), sessions: auth.listSessions(req.admin), signIns: signIns(), portalAccount: meta('portalAccount'),
   accessKey: Boolean(settings.accessKey), https: Boolean(settings.tlsCert), node: process.version,
 }));
+admin.put('/office', body('16kb'), async (req, res) => ok(res, await office.connectOffice(req.body || {}, WHO)));
+admin.delete('/office', (req, res) => { office.disconnectOffice(WHO); ok(res); });
+admin.post('/office/sync', async (req, res) => ok(res, await office.syncOffice()));
+admin.delete('/office/skipped', async (req, res) => { office.forgetSkipped(WHO); ok(res, office.officeState().connected ? await office.syncOffice() : {}); });
 admin.get('/log', (req, res) => ok(res, { log: recentLog({ before: Number(req.query.before) || null, search: String(req.query.search || '') }) }));
 admin.post('/log/:id/undo', (req, res) => { const topic = undo(id(req), WHO); copy.bumpConfig(); tell(topic); ok(res); });
 admin.post('/list', (req, res) => {

@@ -3,6 +3,7 @@ import { Oops, need } from './errors.js';
 import { undoable } from './log.js';
 import { bumpConfig } from './copy.js';
 import { tell } from './live.js';
+import { skipInOffice } from './office.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const isEmail = (value) => typeof value === 'string' && value.length <= 254 && EMAIL.test(value);
@@ -64,6 +65,7 @@ export function removePerson(id, who) {
   const person = get('SELECT * FROM people WHERE id = ?', id);
   if (!person) throw new Oops(404, 'This person was already removed.');
   undoable('people', who, 'Removed', person.name, () => run('DELETE FROM people WHERE id = ?', id));
+  skipInOffice(person);
   if (person.email) run('DELETE FROM portal_sessions WHERE email = ?', person.email);
   done();
 }
@@ -123,6 +125,7 @@ export function team({ from, to }) {
     const session = sessions.get(p.email);
     return {
       id: p.id, name: p.name, operatorId: p.operator_id, internalId: p.internal_id, email: p.email, zmsEmail: p.zms_email,
+      isNew: p.from_office === 1 && !p.email && !p.zms_email, inOffice: p.in_office === null ? null : p.in_office === 1,
       apps, slots: APPS.flatMap((app) => slots.get(keys[app]) || []).sort((a, b) => a[0] - b[0]),
       lastSeen: Math.max(apps.rtelogs.lastSeen, apps.zms.lastSeen) || null,
       drivers: sum('drivers'), marks: sum('marks'), checks: sum('checks'), taken: taken.get(p.id) || 0,

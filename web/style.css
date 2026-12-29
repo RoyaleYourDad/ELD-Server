@@ -126,6 +126,7 @@ progress::-webkit-progress-value { background: #7fabf5; }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .withside { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
 .notice { padding: 9px 12px; margin-bottom: 16px; background: var(--amber-bg); border: 1px solid color-mix(in oklab, var(--amber) 35%, transparent); border-radius: 4px; }
+.notice.line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .none { padding: 24px 12px; color: var(--soft); text-align: center; }
 .none button { margin-left: 8px; }
 .none h1, .none p { margin-bottom: 10px; color: var(--ink); }
@@ -325,6 +326,7 @@ svg path { vector-effect: non-scaling-stroke; }
 .settings > li > .form { flex: 1; max-width: 420px; }
 .control { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; }
 .browser { flex-basis: 100%; text-align: right; }
+.block { display: block; }
 
 /* On top */
 dialog { border: 1px solid var(--rule); border-radius: 6px; padding: 20px; background: var(--sheet); color: var(--ink); width: 480px; max-width: calc(100vw - 32px); margin: auto; }

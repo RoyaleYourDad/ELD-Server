@@ -24,6 +24,8 @@ function attention({ status: s, summary, noZms, neverSeen, team }) {
     !summary.everChecked && ['No logs checked yet', `The server can check all ${number(summary.drivers)} Rtelogs logs for problems.`, '/problems', 'Log problems'],
     summary.everChecked > 0 && !s.autoCheck.on && ['Logs are not checked automatically', 'The daily check is off.', '/settings', 'Settings'],
     noZms > 0 && [`${noZms} of ${team} people have no ZMS email`, 'Their work in ZMS cannot be counted.', '/team', 'Show them', () => showTeam('nozms')],
+    s.office.error && ['The office sync failed', s.office.error.text, s.office.blocked ? '/settings' : '/team', s.office.blocked ? 'Settings' : 'Team'],
+    s.office.waiting > 0 && [`${plural(s.office.waiting, 'new person', 'new people')} without emails`, 'Added from the office. The extension cannot recognise them until they have an email here.', '/team', 'Show them', () => showTeam('fresh')],
     neverSeen > 0 && [`${neverSeen} of ${team} people have not used the extension`, 'They are recognised after opening Rtelogs once with the extension.', '/team', 'Show them', () => showTeam('never')],
     off.length > 0 && [`Turned off: ${off.map((t) => t.name).join(', ')}`, 'Nobody can use it until it is turned on again.', '/tools', 'Extension tools'],
     !s.backupAt && ['No backup yet', 'A backup is made every day while the server runs.', '/settings', 'Settings'],

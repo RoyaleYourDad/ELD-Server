@@ -7,6 +7,7 @@ import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GOOD, startPortal, state as portal } from './fake-portal.mjs';
+import { KEY, NO_RIGHTS, office, startOffice } from './fake-office.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8841;
@@ -15,6 +16,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eld-test-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let child;
 let fake;
+let fakeOffice;
 let cookie = '';
 let output = '';
 
@@ -47,11 +49,13 @@ const start = async () => {
 
 before(async () => {
   fake = await startPortal(8842);
+  fakeOffice = await startOffice(8843);
   await start();
 });
 after(async () => {
   child.kill();
   fake.close();
+  fakeOffice.close();
   await sleep(300);
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -326,4 +330,70 @@ test('an expired sign-in is noticed, and data survives a restart', async () => {
   assert.equal((await good('GET', '/api/admin/server')).backups.length, 1);
   assert.equal((await good('GET', '/api/work/drivers/c1-d0', undefined, ANA)).notes.length, 1);
   assert.ok(!/Error|at .*\.js:/.test(output), output);
+});
+
+test('the office sync adds new employees and changes nothing else', async () => {
+  const url = 'http://127.0.0.1:8843';
+  const team = async () => (await good('GET', '/api/admin/team')).people;
+  const state = async () => (await good('GET', '/api/admin/server')).office;
+  const byName = async (name) => (await team()).find((p) => p.name === name);
+  const { id: handId } = await good('POST', '/api/admin/people', { name: 'Hand Added', email: 'hand@test.example' });
+  await good('POST', '/api/admin/people', { name: 'My Own Name', operatorId: '801', internalId: 'emp-own', email: 'own@test.example' });
+  await good('POST', '/api/admin/people', { name: 'Other Person', operatorId: '802', internalId: 'emp-other' });
+  const before = (await team()).length;
+  office.employees = [
+    { id: 'emp-hand', first: 'Added', last: 'Hand', eid: '800' }, { id: 'emp-own', first: 'Office', last: 'Name', eid: '801' },
+    { id: 'emp-clash', first: 'Same', last: 'Number', eid: '802' }, { id: 'emp-broken', first: '', last: '', eid: '803' },
+    ...Array.from({ length: 240 }, (_, i) => ({ id: `emp-${i}`, first: `First${i}`, last: `Second${i}`, eid: String(1000 + i) })),
+  ];
+
+  assert.equal((await call('PUT', '/api/admin/office', { url: 'http://office.example', key: KEY })).status, 400, 'the key needs https');
+  assert.match((await call('PUT', '/api/admin/office', { url, key: 'some-wrong-key-0123456789' })).json.error, /did not accept/);
+  assert.match((await call('PUT', '/api/admin/office', { url, key: NO_RIGHTS })).json.error, /may not see/);
+  assert.equal((await state()).connected, false);
+  assert.equal((await call('POST', '/api/admin/office/sync')).status, 409);
+  office.cut = 5;
+  assert.match((await call('PUT', '/api/admin/office', { url, key: KEY })).json.error, /only 238 of 243/);
+  assert.equal((await team()).length, before, 'half a list changes nothing');
+  office.cut = 0;
+
+  const first = await good('PUT', '/api/admin/office', { url: `${url}/employees`, key: `Bearer ${KEY}` });
+  assert.deepEqual([first.found, first.added, first.filled], [243, 241, 1]);
+  const fresh = await byName('First7 Second7');
+  assert.deepEqual([fresh.operatorId, fresh.internalId, fresh.email, fresh.zmsEmail, fresh.isNew], ['1007', 'emp-7', null, null, true]);
+  const hand = (await team()).find((p) => p.id === handId);
+  assert.deepEqual([hand.name, hand.operatorId, hand.internalId, hand.email, hand.isNew], ['Hand Added', '800', 'emp-hand', 'hand@test.example', false]);
+  assert.equal((await byName('My Own Name')).email, 'own@test.example', 'not renamed');
+  assert.equal((await byName('Same Number')).operatorId, null);
+  const now = await state();
+  assert.equal(now.waiting, 241);
+  assert.match(now.differs.join(), /Same Number has operator ID 802/);
+  assert.ok(!JSON.stringify(await good('GET', '/api/admin/server')).includes(KEY), 'the key is never sent out');
+  assert.equal((await call('GET', '/api/config')).status, 200);
+
+  // A second run adds nobody. An email takes someone off the new list.
+  assert.equal((await good('POST', '/api/admin/office/sync')).added, 0);
+  await good('PATCH', `/api/admin/people/${fresh.id}`, { email: 'seven@test.example' });
+  assert.equal((await byName('First7 Second7')).isNew, false);
+
+  // Removed here: stays away until allowed again.
+  await good('DELETE', `/api/admin/people/${fresh.id}`);
+  assert.equal((await good('POST', '/api/admin/office/sync')).added, 0);
+  assert.equal((await state()).skipped, 1);
+  assert.equal((await good('DELETE', '/api/admin/office/skipped')).added, 1);
+
+  // Left the office: stays on the team, and is marked.
+  office.employees = office.employees.filter((e) => e.id !== 'emp-8');
+  await good('POST', '/api/admin/office/sync');
+  assert.equal((await byName('First8 Second8')).inOffice, false);
+  assert.equal((await byName('First9 Second9')).inOffice, true);
+
+  office.down = true;
+  assert.equal((await call('POST', '/api/admin/office/sync')).status, 502);
+  assert.deepEqual([(await state()).blocked, Boolean((await state()).error)], [false, true]);
+  office.down = false;
+  await good('POST', '/api/admin/office/sync');
+  assert.equal((await state()).error, null);
+  await good('DELETE', '/api/admin/office');
+  assert.equal((await state()).connected, false);
 });

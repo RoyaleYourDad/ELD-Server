@@ -35,6 +35,7 @@ export function sidebar() {
         link(href, { 'aria-current': here === href ? 'page' : null }, h('span', {}, name), count && now && now[count] > 0 && h('span', { class: 'count' }, number(now[count]))))))))),
       h('div', { class: 'foot' },
         q && q.now !== null && h('div', { class: 'progress', role: 'status' }, h('p', {}, `Checking log ${number(q.done + 1)} of ${number(q.total)}`), h('progress', { max: q.total, value: q.done, 'aria-label': 'Logs checked' }), h('button', { type: 'button', onclick: () => act(() => api('DELETE', '/checks'), 'The check was stopped.') }, 'Stop')),
-        now && h('ul', { class: 'states' }, state(now.rtelogs, 'Rtelogs', now.rtelogs ? 'Connected' : 'Not connected'), state(now.zms.last, 'ZMS', now.zms.last ? `Data ${ago(now.zms.last)}` : 'No data received')),
+        now && h('ul', { class: 'states' }, state(now.rtelogs, 'Rtelogs', now.rtelogs ? 'Connected' : 'Not connected'), state(now.zms.last, 'ZMS', now.zms.last ? `Data ${ago(now.zms.last)}` : 'No data received'),
+          now.office && state(!now.office.error, 'Office', now.office.error ? 'Sync failed' : now.office.last ? `Synced ${ago(now.office.last.at)}` : 'Connected')),
         h('button', { type: 'button', class: 'plain', onclick: async () => { await api('POST', '/logout').catch(() => {}); app.signedIn = false; app.start(); } }, 'Sign out'))));
 }

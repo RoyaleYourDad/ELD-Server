@@ -9,6 +9,7 @@ import { hasPassword } from './src/auth.js';
 import { dropOldWork, startDailyCheck } from './src/checks.js';
 import { closeAll } from './src/live.js';
 import { dropOldMarks } from './src/marks.js';
+import { startOfficeSchedule } from './src/office.js';
 import { startListSchedule } from './src/portal.js';
 
 const filled = fillDatabase();
@@ -47,6 +48,7 @@ daily();
 setInterval(daily, 36e5).unref();
 startListSchedule();
 startDailyCheck();
+startOfficeSchedule();
 
 function stop() {
   closeAll();

@@ -1,11 +1,14 @@
 import { ago, bytes, clock, full, h, plural } from '../ui.js';
-import { act, api, app, draw } from '../store.js';
+import { act, api, app, ask, draw, toast } from '../store.js';
+import { officeText, syncNow } from './team.js';
 import { heading } from '../grid.js';
 
 let data = null;
 let build = null;
 let passwordOpen = false;
 let problem = '';
+let officeOpen = false;
+let officeBusy = false;
 
 async function load() {
   data = await api('GET', '/server');
@@ -36,6 +39,36 @@ function passwordForm() {
   } }, h('label', {}, 'Password now', h('input', { type: 'password', name: 'current', required: true, autocomplete: 'current-password' })), h('label', {}, 'New password, at least 12 characters', h('input', { type: 'password', name: 'next', required: true, minlength: 12, autocomplete: 'new-password' })), h('p', { class: 'error', role: 'alert' }, problem), h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Change password'), h('button', { type: 'button', onclick: () => { passwordOpen = false; draw(); } }, 'Cancel')));
 }
 
+function officeForm(o) {
+  const close = () => { officeOpen = false; problem = ''; draw(); };
+  return h('form', { class: 'form', onsubmit: async (event) => {
+    event.preventDefault();
+    const { url, key } = event.target.elements;
+    officeBusy = true;
+    problem = '';
+    draw();
+    try {
+      const reply = await api('PUT', '/office', { url: url.value, key: key.value });
+      officeOpen = false;
+      toast(`Connected. ${plural(reply.found, 'employee')} in the office, ${plural(reply.added, 'new person', 'new people')} added to the team.`);
+    } catch (err) {
+      problem = err.message;
+    }
+    officeBusy = false;
+    await reload();
+  } }, h('label', {}, 'Address of the office site', h('input', { type: 'url', name: 'url', required: true, init: o.url, placeholder: 'https://', autocomplete: 'off' })),
+  h('label', {}, 'API key', h('input', { type: 'password', name: 'key', required: true, minlength: 16, autocomplete: 'off', spellcheck: 'false' })),
+  h('p', { class: 'soft' }, 'Create it on the office site under Settings, API Keys. A login token also works, but only until that login ends.'),
+  problem && h('p', { class: 'error', role: 'alert' }, problem), h('div', { class: 'actions' }, h('button', { class: 'main', disabled: officeBusy }, officeBusy ? 'Checking…' : 'Connect'), h('button', { type: 'button', onclick: close }, 'Cancel')));
+}
+const officeGroup = (o) => group('Office',
+  row('Employees from the office site', o.connected ? [h('span', { class: o.error ? 'bad' : null }, `${officeText(o)}.`), ' New employees are added to the team every 30 minutes. Nobody is removed or renamed.'] : 'Adds new employees to the team with their name, operator ID and internal ID.',
+    o.connected && h('button', { type: 'button', disabled: o.running, onclick: () => syncNow(reload) }, 'Sync now'), !officeOpen && h('button', { type: 'button', class: o.connected ? null : 'main', onclick: () => { officeOpen = true; passwordOpen = false; problem = ''; draw(); } }, o.connected ? 'Change key' : 'Connect'),
+    o.connected && h('button', { type: 'button', class: 'plain danger', onclick: async () => { if (await ask('Disconnect the office site?', 'New employees are not added any more. Everyone on the team stays.', 'Disconnect')) act(() => api('DELETE', '/office'), 'The office site is disconnected.', reload); } }, 'Disconnect')),
+  officeOpen && h('li', { key: 'officeform' }, officeForm(o)),
+  o.connected && o.differs.length > 0 && row('Different in the office', h('span', {}, o.differs.map((line) => h('span', { key: line, class: 'block' }, line)))),
+  o.connected && o.skipped > 0 && row('Removed here', `${plural(o.skipped, 'person', 'people')} you removed from the team ${o.skipped === 1 ? 'is' : 'are'} not added again.`, h('button', { type: 'button', onclick: () => act(() => api('DELETE', '/office/skipped'), 'They can be added again.', reload) }, 'Add them again')));
+
 function view() {
   const { list, builds, autoCheck, backups, sessions, signIns, portalAccount } = data;
   const setTheme = (value) => { if (value) localStorage.theme = value; else delete localStorage.theme; applyTheme(); draw(); };
@@ -52,8 +85,9 @@ function view() {
       row('Check all logs every day', 'The server looks for log problems by itself, so Log problems is up to date when your team starts.',
         h('select', { 'aria-label': 'Time of the daily check', disabled: !autoCheck.on, value: String(autoCheck.hour), onchange: (event) => act(() => api('PUT', '/auto-check', { on: autoCheck.on, hour: Number(event.target.value) }), 'Saved.', reload) }, Array.from({ length: 24 }, (_, i) => h('option', { value: String(i), key: i }, `at ${clock(new Date().setHours(i, 0, 0, 0))}`))),
         h('input', { type: 'checkbox', role: 'switch', checked: autoCheck.on, 'aria-label': 'Check all logs every day', onchange: (event) => act(() => api('PUT', '/auto-check', { on: event.target.checked, hour: autoCheck.hour }), event.target.checked ? `Logs are checked every day at ${clock(new Date().setHours(autoCheck.hour, 0, 0, 0))}.` : 'The daily check is off.', reload) }))),
+    officeGroup(data.office),
     group('Admin access',
-      row('Password', 'Used to open this console.', !passwordOpen && h('button', { type: 'button', onclick: () => { passwordOpen = true; problem = ''; draw(); } }, 'Change password'), h('button', { type: 'button', onclick: async () => { await api('POST', '/logout').catch(() => {}); app.signedIn = false; app.start(); } }, 'Sign out')),
+      row('Password', 'Used to open this console.', !passwordOpen && h('button', { type: 'button', onclick: () => { passwordOpen = true; officeOpen = false; problem = ''; draw(); } }, 'Change password'), h('button', { type: 'button', onclick: async () => { await api('POST', '/logout').catch(() => {}); app.signedIn = false; app.start(); } }, 'Sign out')),
       passwordOpen && h('li', { key: 'form' }, passwordForm()),
       others.length > 0 && row('Other browsers signed in', others.map((s) => h('span', { key: s.id, class: 'browser' }, `${browser(s.agent || '')}, ${ago(s.seenAt)} `, h('button', { type: 'button', class: 'text', onclick: () => act(() => api('DELETE', `/sessions/${s.id}`), 'That browser was signed out.', reload) }, 'Sign it out')))),
       row('Appearance', 'Light or dark.', h('div', { class: 'tabs', role: 'group', 'aria-label': 'Appearance' }, [['', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([value, name]) => h('button', { type: 'button', key: name, 'aria-pressed': String((localStorage.theme || '') === value), onclick: () => setTheme(value) }, name))))),
@@ -65,7 +99,7 @@ export const applyTheme = () => { document.documentElement.style.colorScheme = l
 applyTheme();
 
 export const settings = {
-  id: 'settingspage', nav: '/settings', topics: ['server', 'fleet'], title: () => 'Settings', load, view,
+  id: 'settingspage', nav: '/settings', topics: ['server', 'fleet', 'team'], title: () => 'Settings', load, view,
   live(message) {
     if (message.topic !== 'build') return false;
     build = message;

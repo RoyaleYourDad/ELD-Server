@@ -76,6 +76,13 @@ const MIGRATIONS = [
   DROP TABLE pulse;
   ALTER TABLE pulse_by_app RENAME TO pulse;
   `,
+  // The office sync. from_office: added by it. in_office: on its list at the last sync.
+  // office_skipped: removed here on purpose, so not added again.
+  `
+  ALTER TABLE people ADD COLUMN from_office INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE people ADD COLUMN in_office INTEGER;
+  CREATE TABLE office_skipped (internal_id TEXT PRIMARY KEY, name TEXT NOT NULL) WITHOUT ROWID;
+  `,
 ];
 
 const statements = new Map();

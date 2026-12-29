@@ -10,7 +10,6 @@
     "start": "npm run build --silent && node --disable-warning=ExperimentalWarning server.js",
     "prestart": "node scripts/free-port.mjs",
     "dev": "npm run build --silent && node --disable-warning=ExperimentalWarning --watch server.js",
-    "tools": "node scripts/tools.mjs",
     "test": "node --test --test-reporter=spec test/server.test.mjs",
     "check:encoding": "node scripts/check-encoding.mjs"
   },

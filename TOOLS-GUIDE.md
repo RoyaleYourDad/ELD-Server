@@ -32,7 +32,7 @@ or turned off code just gets the normal tools.
 The page tells you when your Chrome has the newest copy. If there is a typing mistake, it
 shows the file and usually the line, and your Chrome keeps the last good copy.
 
-Every other PC gets a published change within about 5 minutes. Pages that are already open
+Every other PC gets a published change within a minute or two. Pages that are already open
 need a reload.
 
 **To see errors from a tool on a page**, press F12 on the log page and open **Console**.

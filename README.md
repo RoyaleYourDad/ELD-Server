@@ -1,246 +1,138 @@
-# ELD Tools Hub - Config Server
+# ELD Tools server
 
-Self-hosted backend for the **ELD Tools Hub** Chrome extension vessel.
+The server behind the **ELD Tools Hub** Chrome extension. It keeps the tools the team uses
+on Rtelogs, ZMS and Fortex, and everything they share: the team list, copy messages, the
+driver list, marks, notes and log problems. You run it on your own computer or server.
 
-The extension ships no tool code. It is a generic vessel that downloads the tool
-catalog, content scripts, popups and bundled background scripts from this server at
-runtime. The server also stores shared configuration, builds the driver index and
-keeps Location Review marks that follow the person rather than the browser.
+The extension has no tools of its own. It downloads them from here and checks for changes
+every minute, so a change to a tool does not need a new extension.
 
-This is software you run on your own machine or LAN. It is MIT-licensed and the source
-is public.
+## Start
 
----
-
-## What it does
-
-| Area | Server provides |
-| --- | --- |
-| Tools | Tool catalog + source files, popup hosting, on-demand background bundles, admin Tools editor |
-| Employee directory | Account email -> operator ID, shared by every install |
-| Copy Info | Templates, dropdown buttons and the main template |
-| Driver index | One crawler builds it; every client downloads it |
-| Location Review | Per-portal-account check marks, synced across installs |
-| Operations | Audit log, backups, config history, metrics |
-
-Access model:
-
-- **Reads are public unless `ELD_ACCESS_KEY` is set.** Set it on any server reachable
-  from the internet, then enter the same key in the extension (hub -> Config server ->
-  Access key). Without a key, the extension vessel fetches `/api/tools`, `/tool-files/*`,
-  `/api/config`, `/api/employees`, `/api/drivers-index` and marks without an account
-  or device certificate. There is no device enrollment.
-- **Every write is admin-gated.** Creating, editing, importing or deleting tools,
-  changing config, restoring backups and rebuilding the index require the admin
-  password (session cookie or admin token). `/api/registry/handoff` is the one
-  public POST and can optionally require `ELD_HANDOFF_SECRET`.
-- **Admin console** at `/ui/` is session-gated.
-
----
-
-## Quick start
+You need [Node.js](https://nodejs.org) 22.13 or newer.
 
 ```bash
-cd server
 npm install
 npm start
 ```
 
-Then:
+1. Open `http://localhost:8787` and choose the admin password. Do this right away: until
+   there is a password, anyone who can open the page can choose it.
+2. In the extension, open **Settings**, enter the address of this server and press
+   **Connect**.
+3. If the extension says there is one step left, turn on the Chrome setting it names.
+4. Add your people on the **Team** page, or connect the office site in **Settings**.
+5. Someone on the team opens Rtelogs with the extension. The server uses that login to
+   get the driver list and to check logs.
 
-1. Open the console from any browser - localhost, another PC on the LAN, or a custom
-   DNS name such as `https://ext.start-team.uz` - and set the admin password:
+`npm start` first stops an older copy of this server that still uses the port.
 
-   ```bash
-   curl -sS -X POST http://127.0.0.1:8787/api/admin/setup \
-     -H 'Content-Type: application/json' \
-     -d '{"password":"at-least-12-characters"}'
-   ```
+## The admin
 
-   Set the password immediately after the server becomes reachable. Anyone who can
-   reach a fresh server before you do can claim it.
-2. Install the extension and point it at this server (hub -> Config server). The
-   vessel downloads `/api/tools` and registers the remote content scripts.
-3. In the console open **Tools** to edit tool source files, manifests, popups and
-   DNR rules, create new tools or import/export the catalog. Changes are picked up by
-   the extension on its next refresh (or immediately from the hub's **Refresh tools**
-   button).
-4. Content scripts run as Chrome user scripts. On `chrome://extensions` enable
-   Developer mode (or the **Allow User Scripts** toggle on newer Chrome versions) for
-   the extension; otherwise the hub reports that content scripts are unavailable.
+| Page | What it is for |
+| --- | --- |
+| Overview | What needs attention, for Rtelogs and ZMS separately |
+| Log problems | Problems found in logs: assign, close or reopen them |
+| Drivers, Companies | The Rtelogs list, and the ZMS drivers someone has reviewed. A driver's page has their log, problems and notes |
+| Activity | Who worked on which driver |
+| PCs | Who used which PC, when, and what they did there |
+| Team | Names, IDs and the Rtelogs and ZMS emails of your people |
+| Copy messages | The texts and the menu of the Copy button |
+| Extension tools | Edit, test, publish, restore or turn off the tools |
+| Change history | Every change, with undo for many of them |
+| Settings | Rtelogs logins, driver list, daily log check, office site, password, backups |
 
-The extension's shipped default is `https://ext.start-team.uz`. Point that name at the
-server machine in your DNS (or a hosts file), or change the address in the hub's server
-settings to any origin: a custom `.uz` domain, a LAN IP, or a reverse proxy URL. The
-server accepts any Host header. Include the port only when the server itself listens on
-that port; behind a TLS proxy on 443 the URL has no port.
+Edit the tools on your own PC with **[TOOLS-GUIDE.md](TOOLS-GUIDE.md)**. The same guide is
+in the zip you download from the **Extension tools** page.
 
-`npm start` runs `scripts/free-port.mjs` first, which stops a previous copy of this
-server if it still holds the port. Set `PORT` to use a different one.
+## Backups
 
-### Configuration
+Everything is in one database, `data/eld.db`. The server saves a backup every day in
+`data/backups` and keeps the last 14. They are on the same disk, so also keep a copy
+somewhere else: **Settings**, **Backups**, **Download**.
 
-`server/.env` is loaded automatically at startup, before any other module reads the
-environment. Copy `.env.example` to `.env` and edit it, or set variables in the real
-environment - real environment variables take precedence over `.env`. Restart the
-server after editing it. To load a different file, set `ELD_ENV_FILE` in the real
-environment.
+To put one back, press **Upload backup**. You see what is in it before anything changes.
+It replaces all data, the tools too, and today's data is saved as a backup first. The admin
+password stays the same.
 
-| Variable | Default | Meaning |
+**A backup is private.** It has your team's emails and their Rtelogs logins in it.
+
+## Settings file
+
+All of these are optional. Copy `.env.example` to `.env`, change it and restart the server.
+
+| Name | Default | What it does |
 | --- | --- | --- |
-| `PORT` | `8787` | Listen port |
-| `HOST` | `0.0.0.0` | Bind address; `0.0.0.0` is reachable from the LAN |
-| `ELD_DATA_DIR` | `./data` | Where state is written (point this at a volume) |
-| `ELD_TLS_CERT`, `ELD_TLS_KEY` | - | Set both to serve HTTPS directly, no proxy needed |
-| `ELD_TRUST_PROXY` | off | Express `trust proxy` value; set it when behind a reverse proxy |
-| `ELD_ACCESS_KEY` | - | Shared key (16+ characters) required for all reads, marks and token handoff; only `/api/health` and admin sign-in stay open |
-| `ELD_HANDOFF_SECRET` | - | Optional shared secret for the portal token handoff |
-| `ELD_HANDOFF_TRUST` | off | `1` skips probing a handed-off token before storing it |
-| `ELD_MARKS_OPEN` | off | `1` disables the marks `x-lr-token` binding for one migration release; turn it off when every install has synced |
-| `ELD_CAPTURE_LOG_ROWS` | off | `1` writes raw crawler rows into `data/` for debugging (contains personal data) |
-| `ELD_ENV_FILE` | `./.env` | Env file to load instead of the default; must be set in the real environment |
+| `PORT` | `8787` | The port |
+| `HOST` | `0.0.0.0` | `127.0.0.1` lets only this computer connect |
+| `ELD_DATA_DIR` | `data` | Where the database and backups are |
+| `ELD_ACCESS_KEY` | none | A shared key, 16 characters or more. See below |
+| `ELD_TLS_CERT`, `ELD_TLS_KEY` | none | Certificate files, to serve https directly. Set both |
+| `ELD_TRUST_PROXY` | off | Set it to `1` behind one reverse proxy, so the server sees real addresses |
+| `ELD_HANDOFF_SECRET` | none | Leave empty: this extension does not send one |
+| `ELD_HANDOFF_TRUST` | off | `1` saves Rtelogs logins without asking Rtelogs if they work |
+| `ELD_MARKS_OPEN` | off | `1` lets anyone who knows an email read and change that person's marks. Leave it off |
+| `ELD_PORTAL_URL` | Rtelogs | Address of the Rtelogs API |
+| `ELD_ENV_FILE` | `.env` | Another settings file. Set it in the environment, not in the file |
 
----
+## On the internet
 
-## Security model
+- **Use https**, with your own certificate or a reverse proxy.
+- **Set `ELD_ACCESS_KEY`** and enter the same key in every extension, under **Settings**,
+  **Access key**. Without it, anyone who can reach the server can read the driver list, the
+  copy menu and the code of the tools.
+- With an access key set, a Chrome that uses a test code from **Extension tools** loses its
+  connection when that code changes or is turned off. Enter the access key there again.
+- **Set `ELD_TRUST_PROXY`** behind a proxy. Without it, everyone shares one limit for
+  wrong passwords and requests.
 
-| Surface | Access |
+What is protected with or without a key:
+
+- The team list, all admin pages and every change to tools or settings need the admin password.
+  Five wrong passwords lock that address for 30 seconds.
+- The extension only gets the details of the person signed in on that PC. Marks, notes and
+  problems need that person's own Rtelogs login. ZMS logins cannot be checked, so on ZMS a
+  person proves who they are with their Rtelogs login or the access key.
+
+Good to know:
+
+- **Rtelogs logins are stored readable** in the database, because the server has to use
+  them. Protect the `data` folder.
+- **Rtelogs does not say whose login it is.** The server refuses a login that already belongs to
+  someone else, but cannot check who owns a new one.
+- **The admin password controls code on every PC**, because tools run on the pages where
+  your team is signed in. Choose a strong one.
+- Run only one server on a `data` folder.
+
+## For developers
+
+| Command | What it does |
 | --- | --- |
-| `/api/tools`, `/api/tools/:id`, `/api/tools/:id/source`, `/api/tools/:id/background-bundle`, `/tool-files/*` | Public read |
-| `/api/config`, `/api/employees`, `/api/templates`, `/api/buttons`, `/api/drivers-index` | Public read |
-| `/api/lr/marks` (GET/PUT) | Public, but bound to the handed-off identity: `x-lr-email` + `x-lr-source` and `x-lr-token` matching the registry token for that email. `?as=` with an admin session bypasses the binding. `ELD_MARKS_OPEN=1` disables the token check for migration |
-| `/api/registry/handoff` | Public, plus the configured `ELD_HANDOFF_SECRET` when set; rejected handoffs are audited |
-| `GET /api/source/tree`, `GET /api/source/file` | Admin session or admin token; read-only allowlist (`src/`, `public/`, `scripts/`, seed, root docs), 1 MB per file, traversal rejected with 404 |
-| `POST/PUT/DELETE /api/tools*`, `PUT/POST /api/tools/:id/source`, config writes, imports, backups, restore, index rebuild | Admin session or admin token |
-| Admin console (`/ui/`) | Admin session |
-
-With `ELD_ACCESS_KEY` set, every "Public" row above also needs the `x-access-key` header
-or an admin session. ZMS tokens cannot be verified, so ZMS marks need a
-listed ZMS email plus that person's own Rtelogs sign-in (`x-rtelogs-token`) or the access key.
-
-Known limitations, stated rather than hidden:
-
-- **Portal tokens do not name their owner.** The server rejects a token already
-  registered to another email, but it cannot prove who owns a token it has never seen.
-  Use `ELD_ACCESS_KEY` so only your own team can hand off tokens.
-- **One process per data directory.** There is no locking between processes.
-- **Plain HTTP by default.** Set `ELD_TLS_CERT`/`ELD_TLS_KEY`, or terminate TLS at a
-  proxy and set `ELD_TRUST_PROXY`. Do not expose plain HTTP to the internet.
-- **First-run setup is reachable from anywhere.** Set the admin password immediately
-  after the server is reachable. There is no loopback-only guard and no setup token.
-- **Admin session tokens are hashed at rest** (`sha256` hex in `admin.json`; legacy
-  plaintext tokens are migrated on load). The cookie still carries the plaintext token.
-  Session cookies are `Secure` when TLS is on, or when `ELD_TRUST_PROXY` is set and
-  `req.secure` is true, so terminate TLS at the proxy and forward `X-Forwarded-Proto`.
-- **Server-side portal tokens are stored unencrypted** (they are needed to crawl the
-  API). Protect the data directory and keep the server on your own network.
-- **Body limits and memory.** Most JSON routes cap bodies at 5-8 MB. `POST
-  /api/backups/import` accepts up to 64 MB because a real backup can carry full tool
-  sources, marks buckets and history; `POST /api/tools/import` accepts up to 32 MB.
-  A large import is parsed in memory in one process - do not run huge imports
-  alongside other heavy work.
-- **Recoveries are surfaced.** If a data file is unreadable, the server renames it
-  aside, reseeds, and reports the event in `/api/health` (`recoveries`) and as a
-  banner in the console.
-- **Tool code is trusted.** The server is the source of truth for code that runs in
-  the extension vessel; anyone with the admin password can change what the extension
-  executes.
-
----
-
-## Data and backups
-
-Everything lives in `data/` as JSON or JSONL. Writes are atomic: the file is written to
-a temp path and renamed, so a kill mid-write cannot corrupt config. `data/` is
-gitignored and must never be committed.
-
-- **Backups** - System -> Backups -> *Create backup*. Bundles config, marks, index
-  metadata and tool definitions. **Tokens are excluded** so a backup never carries
-  credentials.
-- **Config history** - the last 25 revisions are snapshotted; restore any of them.
-- **Retention** - 10 backup files, 25 snapshots. Older ones are pruned.
-
-Losing `data/` means re-entering the directory, templates and tool sources. Copy it
-somewhere safe, or point `ELD_DATA_DIR` at a backed-up volume.
-
----
-
-## Architecture
+| `npm start` | Builds the admin and starts the server |
+| `npm run dev` | The same, and restarts when a server file changes |
+| `npm run build` | Builds the admin from `web/` into `public/` |
+| `npm test` | Runs a real server on a spare port, with stand-ins for Rtelogs and the office |
+| `npm run check:encoding` | Finds broken characters in the source files |
 
 ```
-server.js              HTTP app, middleware, console serving
-src/core/              Domain modules
-  store.js             Atomic JSON config store (temp file + rename)
-  validate.js          All input validation
-  admin-store.js       Admin password, sessions, lockout
-  tools-store.js       Tool catalog + source file store
-  tools-seed.js        Loads seed/tools.json on first run
-  tool-bundle.js       esbuild virtual-FS bundler for tool background scripts
-  registry-store.js    Handed-off bearer tokens, masked on read
-  marks-store.js       Location Review marks per portal account
-  index-crawler.js     Builds the driver index from the ELD API
-  audit-store.js       Append-only audit trail
-  config-history.js    Revision snapshots + restore
-  backup.js            Full backup / restore
-  events.js            Server-sent events bus
-  metrics.js           Request + rate-limit counters
-  jobs.js              Interval scheduler
-  search.js            Cross-entity search
-  write-helpers.js     Shared write path: save + snapshot + audit + emit
-src/middleware/        Access helpers (jsonBody / textBody)
-src/routes/            Express routers mounted by server.js
-public/                Admin console + tool-runtime/bridge.js
-seed/tools.json        Initial tool catalog with source files
-scripts/               Port cleanup, employee seeding
+server.js      starts everything
+src/app.js     every address the server answers
+src/           one file per subject: tools, marks, checks, office, restore and so on
+web/           the admin pages
+runtime/       lets a tool's side panel screen talk to the extension
+seed/          the tools a new server starts with
+test/          the tests
+data/          your data. Never on GitHub
 ```
 
-The console in `public/` is plain HTML/CSS/JS served statically - no framework and no
-bundler for pages. The only build step is the Code Studio editor: `npm run build:ui`
-bundles the vendored CodeMirror 6 packages into `public/vendor/editor.bundle.js`
-(gitignored; `prestart`/`predev` run it automatically). Open `/ui/kit.html` for a live
-component reference. `GET /api/source/tree` and `GET /api/source/file` back the
-read-only Server source explorer in Code Studio.
+A new `data` folder starts with the tools from `seed/`. Data from the old version of this server
+(`.json` files) is converted on the first start, and the old files are kept in
+`data/old-server-files`.
 
-### How the extension loads tools
-
-- `GET /api/tools` returns the full catalog (metadata + source files) so the vessel
-  can register content scripts and apply DNR rules.
-- `GET /api/tools/:id/background-bundle` (and `/tool-files/:id/_bundle/background.js`)
-  bundles the tool's ESM background scripts with esbuild into one classic IIFE.
-- `GET /tool-files/:id/<path>` serves popup pages and their assets. HTML files get
-  `/tool-files/_runtime/bridge.js` injected so popups can use `chrome.*` APIs through
-  the hub.
-- `GET /api/tools/:id/source` pulls one tool with all of its source files (public).
-- `PUT /api/tools/:id/source` (or `POST`) pushes source files from a terminal.
-  Send `{ "files": { ... } }` to replace only the files of an existing tool, or
-  include metadata fields (`name`, `sites`, `contentScripts`, ...) to update the
-  whole tool or create a new one. Needs the `x-admin-token` header. Get a token
-  with `POST /api/admin/extension-token` and the admin password.
-
-See [TOOLS-GUIDE.md](TOOLS-GUIDE.md): download all tools as a zip, edit them on your PC and
-upload them again. The same guide is inside the zip.
-
----
-
-## Scripts
-
-| Command | Does |
-| --- | --- |
-| `npm start` | Free the port, build the editor bundle, check encoding (warn), then start |
-| `npm run dev` | Same as start with `node --watch` |
-| `npm run build:ui` | Build `public/vendor/editor.bundle.js` (CodeMirror 6, esbuild) |
-| `npm run check:encoding` | Fail on BOMs or mojibake in source files |
-| `npm run free-port` | Only stop a previous instance (refuses in `NODE_ENV=production` without `--force`) |
-| `npm run seed` | Seed a starter employee directory (dry run by default) |
-
-Scripts load `.env` as well, so `npm run free-port` and `npm run seed` see the same
-`PORT` and credentials as the server.
-
-`npm run seed` reads `random.txt` in the project root and needs `--replace` (or
-`ELD_SEED_CONFIRM=1`) to write. `--replace` replaces the whole employee directory.
-
----
+To publish a tool from a script, get a token with `POST /api/admin/extension-token` and
+`{ "password": "..." }`, then send `PUT /api/tools/<id>` with `{ "files": { ... } }` and
+the header `x-admin-token`. The files you send replace all files of that tool.
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

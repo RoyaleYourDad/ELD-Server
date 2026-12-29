@@ -58,7 +58,7 @@ async function save() {
   if (!current || !dirty()) return;
   const sent = { name: current.name, body: current.body };
   const renamed = sent.name !== current.saved.name;
-  await act(() => api('PATCH', `/copy/templates/${encodeURIComponent(current.id)}`, { body: sent.body, ...(renamed ? { name: sent.name } : {}), baseBody: current.saved.body }), 'Saved. Everyone gets the new message within 5 minutes.', async () => {
+  await act(() => api('PATCH', `/copy/templates/${encodeURIComponent(current.id)}`, { body: sent.body, ...(renamed ? { name: sent.name } : {}), baseBody: current.saved.body }), 'Saved. Everyone gets the new message within a minute or two.', async () => {
     current.saved = { ...current.saved, ...sent };
     editing = false;
     const b = buttonOf(current.id);

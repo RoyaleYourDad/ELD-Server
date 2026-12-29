@@ -143,7 +143,7 @@ function view() {
   const listText = build.running ? `Updating now${build.total ? `: company ${build.done} of ${build.total}` : ''}…` : list ? `Updated ${ago(list.builtAt)}.${data.listEvery ? '' : ' It only updates when you press Update now.'}` : 'Not loaded yet.';
   return [
     heading('Settings'),
-    !data.accessKey && h('p', { class: 'notice' }, 'Anyone who can reach this server over the network can read your team list and driver list without a password. This matters if the server is open to the internet.'),
+    !data.accessKey && h('p', { class: 'notice' }, 'Anyone who can reach this server over the network can read your driver list, copy menu and tools without a password. This matters if the server is open to the internet.'),
     group('Rtelogs',
       row('Rtelogs login used by the server', working.length ? 'The server needs one person\'s Rtelogs login to read drivers and logs. People are added here by themselves when they open Rtelogs with the extension.' : 'Nobody is connected. Someone on your team has to open Rtelogs with the extension once.',
         working.length > 0 && h('select', { 'aria-label': 'Which login the server uses', value: portalAccount || '', onchange: (event) => act(() => api('PUT', '/portal-account', { email: event.target.value || null }), 'Saved.', reload) }, h('option', { value: '' }, `Newest (${working[0].name || working[0].email})`), signIns.map((s) => h('option', { key: s.email, value: s.email }, `${s.name || s.email}${s.expired_at ? ' (expired)' : ''}`)))),

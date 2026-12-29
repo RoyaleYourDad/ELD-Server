@@ -25,7 +25,7 @@ const EXPLAIN = {
 };
 const about = (t) => EXPLAIN[t.id] || t.meta.tagline || t.meta.description;
 async function turn(tool, on) {
-  if (!on && !(await ask(`Turn off ${tool.meta.name} for everyone?`, 'It stops on every computer within about 5 minutes, once the Rtelogs page is reloaded. You can turn it on again here any time.', 'Turn off'))) return draw();
+  if (!on && !(await ask(`Turn off ${tool.meta.name} for everyone?`, 'It stops on every computer within a minute or two, once the Rtelogs page is reloaded. You can turn it on again here any time.', 'Turn off'))) return draw();
   await act(() => api('POST', `/tools/${tool.id}/pause`, { paused: !on }), `${tool.meta.name} is ${on ? 'on' : 'off'} for everyone.`, reload);
 }
 const onOff = (tool) => h('label', { class: 'onoff' }, h('span', { class: tool.paused ? 'bad' : null }, tool.paused ? 'Off' : 'On'), h('input', { type: 'checkbox', role: 'switch', checked: !tool.paused, 'aria-label': `${tool.meta.name} for everyone`, onchange: (event) => turn(tool, event.target.checked) }));
@@ -67,7 +67,7 @@ async function publish() {
   const { [SETTINGS]: _, ...files } = work.files;
   busy = true;
   draw();
-  await act(() => api('POST', '/tools', { tool: { ...meta, files }, base: work.base, message }), 'Published. Everyone gets it within 5 minutes.', async (reply) => {
+  await act(() => api('POST', '/tools', { tool: { ...meta, files }, base: work.base, message }), 'Published. Everyone gets it within a minute or two.', async (reply) => {
     message = '';
     work = null;
     mode = 'versions';
@@ -123,7 +123,7 @@ async function publishZip() {
   busy = true;
   draw();
   const { file: zip, note } = pending;
-  await act(() => api('POST', `/tools-zip?publish=1&message=${encodeURIComponent(note.trim())}`, zip), 'Published. Everyone gets it within 5 minutes.', async () => {
+  await act(() => api('POST', `/tools-zip?publish=1&message=${encodeURIComponent(note.trim())}`, zip), 'Published. Everyone gets it within a minute or two.', async () => {
     pending = null;
     work = null;
     await reload();
@@ -192,7 +192,7 @@ async function testZip() {
 async function publishTest() {
   busy = true;
   draw();
-  await act(() => api('POST', '/tools-test/publish', { message: testNote.trim() }), 'Published. Everyone gets it within 5 minutes.', async () => { testNote = ''; work = null; await reload(); });
+  await act(() => api('POST', '/tools-test/publish', { message: testNote.trim() }), 'Published. Everyone gets it within a minute or two.', async () => { testNote = ''; work = null; await reload(); });
   busy = false;
   draw();
 }
@@ -248,7 +248,7 @@ function toolPage(tool) {
       h('div', { class: 'vline' }, h('b', {}, `Version ${v.version}`), h('div', {}, h('p', {}, v.note || 'No description'), h('p', { class: 'soft', title: full(v.at) }, `${ago(v.at)} by ${v.by}`)),
         v.version === tool.version ? h('span', { class: 'good' }, 'In use') : h('button', { type: 'button', onclick: async () => {
           const back = v.version < tool.version;
-          if (await ask(`${back ? 'Go back to' : 'Switch to'} version ${v.version}?`, `Everyone gets it within 5 minutes. Version ${tool.version} stays here, so you can switch again.`, back ? 'Go back' : 'Switch', false)) act(() => api('POST', `/tools/${tool.id}/live`, { version: v.version }), `Everyone gets version ${v.version} now.`, reload);
+          if (await ask(`${back ? 'Go back to' : 'Switch to'} version ${v.version}?`, `Everyone gets it within a minute or two. Version ${tool.version} stays here, so you can switch again.`, back ? 'Go back' : 'Switch', false)) act(() => api('POST', `/tools/${tool.id}/live`, { version: v.version }), `Everyone gets version ${v.version} now.`, reload);
         } }, v.version < tool.version ? 'Restore' : 'Use')),
       v.changed.length > 0 && h('ul', { class: 'changed' }, v.changed.map((c) => h('li', { key: c.file }, h('button', { type: 'button', class: 'text', 'aria-expanded': String(compare?.version === v.version && compare.file === c.file), onclick: () => showChange(v.version, c.file) }, c.file), c.kind !== 'changed' && h('span', { class: 'soft' }, ` ${c.kind}`)))),
       compare?.version === v.version && h('div', { class: 'editor diff', key: compare.file, mount: mounted(() => ({ text: compare.after, before: compare.before, name: compare.name, readOnly: true })) }))))
@@ -280,7 +280,7 @@ function view() {
   const tool = data.find((t) => t.id === route.parts[0]);
   if (tool) return toolPage(tool);
   return [
-    heading('Extension tools', 'What the Chrome extension runs for the team. A change reaches every computer within about 5 minutes, after Rtelogs is reloaded.', zipLink('Download all'), h('label', { class: 'button' }, busy && !pending ? 'Checking…' : 'Upload zip', h('input', { type: 'file', accept: '.zip,.json', class: 'away', disabled: busy, onchange: upload }))),
+    heading('Extension tools', 'What the Chrome extension runs for the team. A change reaches every computer within a minute or two, after Rtelogs is reloaded.', zipLink('Download all'), h('label', { class: 'button' }, busy && !pending ? 'Checking…' : 'Upload zip', h('input', { type: 'file', accept: '.zip,.json', class: 'away', disabled: busy, onchange: upload }))),
     grid({ id: 'tools', rows: data, what: null, columns: [
       { id: 'name', name: 'Tool', class: 'wide text', cell: (t) => [link(`/tools/${t.id}`, { class: 'name' }, t.meta.name), h('p', { class: 'sub' }, about(t))] }, { id: 'version', name: 'Version', num: true, cell: (t) => String(t.version) },
       { id: 'at', name: 'Updated', cell: (t) => stamp(Date.parse(t.stamp)) }, { id: 'by', name: 'By', cell: (t) => t.by }, { id: 'on', name: 'Status', cell: onOff }] }),

@@ -130,14 +130,15 @@ export function changeFormats(input, who) {
 }
 
 // What the extensions download. The shape is fixed: older versions read it too.
-export function configForExtensions() {
+// What the extension gets: the Copy menu, and only the people passed in here.
+export function configForExtensions(people = [], who = 'menu') {
   const { main, engine, timezone, templates, buttons } = copySettings();
   const { revision, at } = meta('config', { revision: 0, at: Date.now() });
   return {
-    etag: `"${revision}-${at}"`,
+    etag: `"${revision}-${at}-${who}"`,
     body: {
       ok: true, schema: 1, revision, updatedAt: new Date(at).toISOString(),
-      employees: all('SELECT name, operator_id AS operatorId, internal_id AS internalId, email, zms_email AS zmsEmail FROM people ORDER BY id'),
+      employees: people.map((p) => ({ name: p.name, operatorId: p.operator_id, internalId: p.internal_id, email: p.email, zmsEmail: p.zms_email })),
       templates: {
         dropdownButtons: buttons.map((b, i) => ({ id: b.id, label: b.label, enabled: b.enabled, order: i + 1, actionType: b.action, domSelector: b.selector, templateId: b.templateId })),
         templates: templates.map((t) => ({ ...t, builtin: false })),

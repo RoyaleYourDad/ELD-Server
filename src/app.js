@@ -18,7 +18,7 @@ import { renderPreview } from './engine.js';
 import { subscribe, tell } from './live.js';
 import { note, recentLog, takeUndo, undo } from './log.js';
 import { marksOf, saveMarks } from './marks.js';
-import { keyIsRight, staff } from './staff.js';
+import { keyIsRight, signedInPerson, staff } from './staff.js';
 
 const WHO = 'Admin';
 export const app = express();
@@ -62,12 +62,21 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'eld-tools-config-server', version: '2.0.0', revision, updatedAt: new Date(at).toISOString(), serverTime: new Date().toISOString() });
 });
 
-app.get('/api/config', (req, res) => {
-  const { etag, body: config } = copy.configForExtensions();
+// Only a signed-in admin gets the whole staff list. The extension gets the menu and
+// the details of the person signed in on that PC.
+const sendConfig = (req, res, list, who) => {
+  const { etag, body: config } = copy.configForExtensions(list, who);
   res.set('etag', etag);
   if (req.get('if-none-match') === etag) return res.status(304).end();
   res.json(config);
+};
+app.get('/api/config', (req, res) => {
+  if (auth.sessionOf(req)) return sendConfig(req, res, all('SELECT * FROM people ORDER BY id'), 'all');
+  const me = signedInPerson(req);
+  if (!me) throw new Oops(401, 'Sign in to Rtelogs first.', { code: 'sign-in' });
+  sendConfig(req, res, [me], me.id);
 });
+app.get('/api/config/menu', (req, res) => sendConfig(req, res, [], 'menu'));
 
 app.get('/api/drivers-index', (req, res) => {
   const list = portal.listForExtensions();

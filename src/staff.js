@@ -8,6 +8,13 @@ import { Oops, need } from './errors.js';
 
 export const keyIsRight = (req) => Boolean(settings.accessKey) && sameText(req.get('x-access-key'), settings.accessKey);
 
+// The person whose Rtelogs sign-in this request carries, or null.
+export function signedInPerson(req) {
+  const email = (req.get('x-lr-email') || '').trim().toLowerCase();
+  const saved = email && session(email);
+  return saved && !saved.expired_at && sameText(req.get('x-lr-token'), saved.token) ? findByEmail(email, 'rtelogs') || null : null;
+}
+
 export function staff(req) {
   const email = (req.get('x-lr-email') || '').trim().toLowerCase();
   need(isEmail(email), 'Missing or invalid x-lr-email header.');

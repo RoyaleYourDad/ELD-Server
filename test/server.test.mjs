@@ -494,3 +494,21 @@ test('saving marks again does not count old work again', async () => {
   await put({ 'c1-d0': { c: mark(2, 'alarm') } });
   assert.deepEqual(Object.keys((await good('GET', '/api/lr/marks', null, headers)).marks['c1-d0']), ['c'], 'a cleared mark is cleared');
 });
+
+test('the staff list is only for admins', async () => {
+  const out = { cookie: '', 'x-eld-admin': '' };
+  const { people } = await good('GET', '/api/admin/team');
+  assert.ok(people.length > 1);
+  assert.equal((await good('GET', '/api/config')).employees.length, people.length);
+  for (const headers of [out, { ...out, 'x-lr-email': 'ana@test.example' }, { ...out, ...ANA, 'x-lr-token': 'other-token-0123456789' }, { ...out, 'x-lr-email': 'bob@test.example', 'x-lr-token': GOOD }]) {
+    const r = await call('GET', '/api/config', undefined, headers);
+    assert.equal(r.status, 401);
+    assert.ok(!r.text.includes('@test.example'));
+  }
+  const mine = await call('GET', '/api/config', undefined, { ...out, ...ANA });
+  assert.deepEqual(mine.json.employees.map((p) => p.email), ['ana@test.example'], 'only the person signed in');
+  const menu = await call('GET', '/api/config/menu', undefined, { ...out, 'if-none-match': mine.headers.get('etag') });
+  assert.equal(menu.status, 200);
+  assert.deepEqual(menu.json.employees, []);
+  assert.deepEqual(menu.json.templates, mine.json.templates);
+});

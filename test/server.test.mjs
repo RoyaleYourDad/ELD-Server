@@ -136,6 +136,30 @@ test('sign-in handoff and the driver list', async () => {
   assert.equal((await call('GET', '/api/drivers-index')).json.index.companies.length, 5);
 });
 
+test('testing a login: companies, expired, Rtelogs down', async () => {
+  const email = 'ana@test.example';
+  const run = async () => (await good('POST', '/api/admin/login-test', { email })).test;
+  const row = async () => (await good('GET', '/api/admin/server')).signIns.find((s) => s.email === email);
+  assert.equal((await call('POST', '/api/admin/login-test', { email }, { cookie: '' })).status, 401);
+  assert.equal((await call('POST', '/api/admin/login-test', { email: 'who@test.example' })).status, 404);
+  assert.equal((await row()).test, null);
+  assert.equal((await run()).companies, 5);
+  assert.equal((await row()).test.companies, 5);
+  portal.break = true;
+  const down = await run();
+  portal.break = false;
+  assert.equal(down.companies, null);
+  assert.match(down.error, /500/);
+  assert.equal((await row()).expired_at, null); // an outage is not an expired login
+  portal.expired.add(GOOD);
+  assert.equal((await run()).error, 'Login expired');
+  assert.ok((await row()).expired_at);
+  portal.expired.delete(GOOD);
+  assert.equal((await run()).companies, 5);
+  assert.equal((await row()).expired_at, null);
+  assert.ok(!JSON.stringify(await good('GET', '/api/admin/server')).includes(GOOD));
+});
+
 test('marks: who may, conflicts, rules', async () => {
   assert.equal((await call('GET', '/api/lr/marks')).status, 400);
   assert.equal((await call('GET', '/api/lr/marks', undefined, { ...ANA, 'x-lr-token': 'other-token-0123456789' })).status, 403);

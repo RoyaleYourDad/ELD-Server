@@ -361,7 +361,7 @@ const backups = () => (fs.existsSync(BACKUPS) ? fs.readdirSync(BACKUPS).filter((
 
 admin.get('/server', (req, res) => ok(res, {
   startedAt, dbSize: ['', '-wal'].reduce((sum, end) => sum + (fs.existsSync(DB_FILE + end) ? fs.statSync(DB_FILE + end).size : 0), 0), backups: backups(), builds: all('SELECT * FROM list_builds ORDER BY at DESC LIMIT 20'), list: meta('list'), build: portal.progress,
-  autoCheck: checks.autoCheck(), listEvery: portal.listEvery(), office: office.officeState(), sessions: auth.listSessions(req.admin), signIns: signIns(), portalAccount: meta('portalAccount'),
+  autoCheck: checks.autoCheck(), listEvery: portal.listEvery(), office: office.officeState(), sessions: auth.listSessions(req.admin), signIns: signIns().map((s) => ({ ...s, test: portal.loginTests()[s.email] || null })), portalAccount: meta('portalAccount'),
   accessKey: Boolean(settings.accessKey), https: Boolean(settings.tlsCert), node: process.version,
 }));
 admin.put('/office', body('16kb'), async (req, res) => ok(res, await office.connectOffice(req.body || {}, WHO)));
@@ -382,6 +382,7 @@ admin.put('/portal-account', body('4kb'), (req, res) => {
   note(WHO, 'Changed', 'whose Rtelogs login the server uses', email || 'the newest login');
   ok(res);
 });
+admin.post('/login-test', body('4kb'), async (req, res) => ok(res, { test: await portal.testLogin(String(req.body?.email || '')) }));
 admin.put('/list-every', body('4kb'), (req, res) => { portal.setListEvery(req.body?.minutes, WHO); ok(res); });
 admin.put('/auto-check', body('4kb'), (req, res) => { checks.setAutoCheck(req.body || {}, WHO); ok(res); });
 admin.post('/backups', (req, res) => { const name = backUp(); note(WHO, 'Made a backup', name); ok(res, { name }); });

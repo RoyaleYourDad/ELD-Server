@@ -1,7 +1,7 @@
-import { ago, bytes, clock, full, h, plural } from '../ui.js';
+import { ago, bytes, clock, full, h, plural, stamp } from '../ui.js';
 import { act, api, app, ask, draw, toast } from '../store.js';
 import { officeText, syncNow } from './team.js';
-import { heading } from '../grid.js';
+import { grid, heading } from '../grid.js';
 
 const LIST_EVERY = [[30, 'Every 30 minutes'], [60, 'Every hour'], [120, 'Every 2 hours'], [180, 'Every 3 hours'], [360, 'Every 6 hours'], [720, 'Every 12 hours'], [1440, 'Once a day'], [0, 'Only by hand']];
 let data = null;
@@ -10,6 +10,7 @@ let passwordOpen = false;
 let problem = '';
 let officeOpen = false;
 let officeBusy = false;
+const testing = new Set(); // logins being tested now
 
 async function load() {
   data = await api('GET', '/server');
@@ -70,6 +71,34 @@ const officeGroup = (o) => group('Office',
   o.connected && o.differs.length > 0 && row('Different in the office', h('span', {}, o.differs.map((line) => h('span', { key: line, class: 'block' }, line)))),
   o.connected && o.skipped > 0 && row('Removed here', `${plural(o.skipped, 'person', 'people')} you removed from the team ${o.skipped === 1 ? 'is' : 'are'} not added again.`, h('button', { type: 'button', onclick: () => act(() => api('DELETE', '/office/skipped'), 'They can be added again.', reload) }, 'Add them again')));
 
+// One after another, so Rtelogs is not asked for everyone at once.
+async function testLogins(emails) {
+  const waiting = emails.filter((email) => !testing.has(email));
+  for (const email of waiting) testing.add(email);
+  draw();
+  for (const email of waiting) {
+    try {
+      await api('POST', '/login-test', { email });
+    } catch (err) {
+      toast(err.message, { bad: true });
+    }
+    testing.delete(email);
+    await reload().catch(() => draw());
+  }
+}
+const loginColumns = [
+  { id: 'name', name: 'Person', value: (s) => s.name || s.email, cell: (s) => [h('b', {}, s.name || s.email), s.name && h('p', { class: 'sub' }, s.email)] },
+  { id: 'sent', name: 'Login received', down: true, value: (s) => s.updated_at, cell: (s) => stamp(s.updated_at) },
+  { id: 'state', name: 'Login', value: (s) => (s.expired_at ? 'Expired' : 'Working'), cell: (s) => h('span', { class: s.expired_at ? 'bad' : null }, s.expired_at ? 'Expired' : 'Working') },
+  { id: 'companies', name: 'Companies', num: true, down: true, value: (s) => s.test?.companies ?? null },
+  { id: 'tested', name: 'Last test', down: true, value: (s) => s.test?.at, cell: (s) => (testing.has(s.email) ? 'Testing…' : [stamp(s.test?.at), s.test?.error && h('p', { class: 'sub bad' }, s.test.error)]) },
+  { id: 'do', name: '', class: 'do', cell: (s) => h('button', { type: 'button', disabled: testing.has(s.email), 'aria-label': `Test the login of ${s.name || s.email}`, onclick: () => testLogins([s.email]) }, 'Test') },
+];
+const loginsPanel = (signIns) => h('section', { class: 'panel', key: 'logins' },
+  h('div', { class: 'panelhead' }, h('h2', {}, 'Rtelogs logins from the extension'), signIns.length > 1 && h('button', { type: 'button', disabled: testing.size > 0, onclick: () => testLogins(signIns.map((s) => s.email)) }, 'Test all')),
+  h('p', { class: 'soft' }, 'Test asks Rtelogs whether the login still works and how many active companies it can open.'),
+  grid({ id: 'logins', keyOf: (s) => s.email, columns: loginColumns, rows: signIns, sort: 'name', what: ['login'], none: 'No logins yet. They arrive by themselves when someone opens Rtelogs with the extension.' }));
+
 function view() {
   const { list, builds, autoCheck, backups, sessions, signIns, portalAccount } = data;
   const setTheme = (value) => { if (value) localStorage.theme = value; else delete localStorage.theme; applyTheme(); draw(); };
@@ -86,6 +115,7 @@ function view() {
       row('Check all logs every day', 'The server looks for log problems by itself, so Log problems is up to date when your team starts.',
         h('select', { 'aria-label': 'Time of the daily check', disabled: !autoCheck.on, value: String(autoCheck.hour), onchange: (event) => act(() => api('PUT', '/auto-check', { on: autoCheck.on, hour: Number(event.target.value) }), 'Saved.', reload) }, Array.from({ length: 24 }, (_, i) => h('option', { value: String(i), key: i }, `at ${clock(new Date().setHours(i, 0, 0, 0))}`))),
         h('input', { type: 'checkbox', role: 'switch', checked: autoCheck.on, 'aria-label': 'Check all logs every day', onchange: (event) => act(() => api('PUT', '/auto-check', { on: event.target.checked, hour: autoCheck.hour }), event.target.checked ? `Logs are checked every day at ${clock(new Date().setHours(autoCheck.hour, 0, 0, 0))}.` : 'The daily check is off.', reload) }))),
+    loginsPanel(signIns),
     officeGroup(data.office),
     group('Admin access',
       row('Password', 'Used to open this console.', !passwordOpen && h('button', { type: 'button', onclick: () => { passwordOpen = true; officeOpen = false; problem = ''; draw(); } }, 'Change password'), h('button', { type: 'button', onclick: async () => { await api('POST', '/logout').catch(() => {}); app.signedIn = false; app.start(); } }, 'Sign out')),

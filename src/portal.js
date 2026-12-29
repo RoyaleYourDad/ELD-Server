@@ -58,6 +58,27 @@ export async function tokenWorks(token) {
   }
 }
 
+// Asks Rtelogs how many companies one saved login can open, and remembers the answer.
+export const loginTests = () => meta('loginTests', {});
+export async function testLogin(email) {
+  const saved = session(email);
+  need(saved, 'This person has not signed in to Rtelogs yet.', 404);
+  const result = { at: Date.now(), companies: null, error: null };
+  try {
+    const { companies = [] } = await ask('/api/dashboards/v3/getcompanies?isActive=true', saved.token);
+    result.companies = companies.filter((c) => c?.uid).length;
+    run('UPDATE portal_sessions SET expired_at = NULL, checked_at = ? WHERE email = ? AND token = ?', result.at, email, saved.token);
+  } catch (err) {
+    if (err instanceof SignInExpired) {
+      result.error = 'Login expired';
+      run('UPDATE portal_sessions SET expired_at = COALESCE(expired_at, ?) WHERE email = ? AND token = ?', result.at, email, saved.token);
+    } else result.error = /^Rtelogs answered/.test(err.message) ? err.message : 'Rtelogs could not be reached.';
+  }
+  setMeta('loginTests', { ...loginTests(), [email]: result });
+  if (Boolean(session(email)?.expired_at) !== Boolean(saved.expired_at)) tell('team');
+  return result;
+}
+
 // ---- Company and driver list ---------------------------------------------------------
 
 const trim = (value) => String(value ?? '').trim();

@@ -4,16 +4,13 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-
-const require = createRequire(import.meta.url);
-require('../src/core/env').loadEnv();
+import { settings } from '../src/settings.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ENTRY = path.join(HERE, '..', 'server.js');
 
-const PORT = Number(process.argv[2] || process.env.PORT) || 8787;
+const PORT = Number(process.argv[2]) || settings.port;
 const IS_WIN = process.platform === 'win32';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

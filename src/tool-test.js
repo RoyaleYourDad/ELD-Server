@@ -9,13 +9,36 @@ import * as tools from './tools.js';
 
 const AWAY_MS = 3 * 60000; // the extension asks every minute
 
-export function testCode() {
-  if (!meta('testCode')) setMeta('testCode', `test-${crypto.randomBytes(12).toString('hex')}`);
-  return meta('testCode');
-}
-export const isTest = (req) => /^test-/.test(req.get('x-access-key') || '') && sameText(req.get('x-access-key'), meta('testCode'));
+const CODE_MS = 7 * 86400000;
 
 const rows = () => all('SELECT * FROM tool_tests ORDER BY rowid');
+
+// An old code gets the normal tools again.
+export function newCode() {
+  tx(() => {
+    setMeta('testCode', `test-${crypto.randomBytes(12).toString('hex')}`);
+    setMeta('testCodeAt', Date.now());
+  });
+  seenAt = 0;
+  fetched.clear();
+  tell('tooltest');
+}
+// Changes by itself every week, but not in the middle of a test.
+export function testCode() {
+  if (!meta('testCode')) newCode();
+  else if (!meta('testCodeAt')) setMeta('testCodeAt', Date.now());
+  else if (Date.now() - meta('testCodeAt') > CODE_MS && !rows().length) newCode();
+  return meta('testCode');
+}
+const codeOn = () => meta('testCodeOn', true);
+// Off: every Chrome gets the normal tools. The edits stay here, waiting.
+export function setCodeOn(on) {
+  setMeta('testCodeOn', on);
+  seenAt = 0;
+  fetched.clear();
+  tell('tooltest');
+}
+export const isTest = (req) => codeOn() && /^test-/.test(req.get('x-access-key') || '') && sameText(req.get('x-access-key'), testCode());
 const asTool = (row) => ({ ...JSON.parse(row.meta), files: JSON.parse(row.files), updatedAt: row.stamp });
 
 // ---- What the test Chrome gets -------------------------------------------------------
@@ -45,7 +68,7 @@ export const testTools = () => stamps().map((t) => testTool(t.id));
 
 export function testState() {
   return {
-    code: testCode(), seenAt, connected: Date.now() - seenAt < AWAY_MS,
+    code: testCode(), on: codeOn(), codeUntil: meta('testCodeAt') + CODE_MS, seenAt, connected: Date.now() - seenAt < AWAY_MS,
     tools: rows().map((row) => ({ id: row.tool_id, name: JSON.parse(row.meta).name, at: Date.parse(row.stamp), arrived: fetched.get(row.tool_id) === row.stamp, files: JSON.parse(row.changed) })),
   };
 }

@@ -9,10 +9,15 @@ and every PC gets the change by itself. The extension does not need an update.
 
 Your Chrome gets your edits. The team keeps the normal tools until you publish.
 
-**Once, to connect your Chrome**
+**To connect your Chrome**
 
 1. In the admin, open **Extension tools** and copy the **test code**.
 2. Open the extension, go to **Settings**, paste it into **Access key** and press **Connect**.
+
+The code changes by itself every 7 days, but never in the middle of a test. If the page says
+"Not connected yet", copy the new code and paste it again. **Rotate code** changes it right
+away. The switch next to the code turns it off, and then nobody can test. A Chrome with an old
+or turned off code just gets the normal tools.
 
 **Every time you want to change something**
 

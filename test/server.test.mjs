@@ -605,5 +605,25 @@ test('all tools as a zip: download, edit, check, upload', async () => {
   assert.equal(row(await save({ ...third, [css]: '/* fourth */' }), 'review').state, 'changed', 'the folder can be edited further');
   await good('DELETE', '/api/admin/tools-test');
   assert.equal((await call('POST', '/api/admin/tools-test', { files: third }, { cookie: '' })).status, 401);
+
+  // A new code: the old one gets the normal tools, the new one gets the test.
+  await save({ ...third, [css]: '/* fifth */' });
+  assert.equal(await cssFor(mine), '/* fifth */');
+  assert.equal((await call('POST', '/api/admin/tools-test/code', undefined, { cookie: '' })).status, 401);
+  const next = (await good('POST', '/api/admin/tools-test/code')).test;
+  assert.notEqual(next.code, code);
+  assert.equal(next.connected, false);
+  assert.ok(next.codeUntil > Date.now() + 6 * 86400000);
+  assert.equal(await cssFor(mine), '/* third */');
+  assert.equal(await cssFor({ ...mine, 'x-access-key': next.code }), '/* fifth */');
+  // Turned off, the code does nothing. Turned on again, the edits are still there.
+  const withNext = { ...mine, 'x-access-key': next.code };
+  assert.equal((await call('PUT', '/api/admin/tools-test/code', { on: false }, { cookie: '' })).status, 401);
+  assert.equal((await call('PUT', '/api/admin/tools-test/code', { on: 'no' })).status, 400);
+  assert.equal((await good('PUT', '/api/admin/tools-test/code', { on: false })).test.on, false);
+  assert.equal(await cssFor(withNext), '/* third */');
+  await good('PUT', '/api/admin/tools-test/code', { on: true });
+  assert.equal(await cssFor(withNext), '/* fifth */');
+  await good('DELETE', '/api/admin/tools-test');
   for (const id of ['hello', 'extra']) await good('DELETE', `/api/admin/tools/${id}`);
 });

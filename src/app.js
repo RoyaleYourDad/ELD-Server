@@ -314,6 +314,12 @@ admin.post('/tools-test', express.json({ limit: '24mb' }), express.raw({ type: '
   ok(res, { plan: planForPage(found.plan), test: test.testState() });
 });
 admin.post('/tools-test/publish', body('4kb'), (req, res) => ok(res, { published: test.publishTest(WHO, String(req.body?.message || ''), published) }));
+admin.post('/tools-test/code', (req, res) => { test.newCode(); ok(res, { test: test.testState() }); });
+admin.put('/tools-test/code', body('1kb'), (req, res) => {
+  need(typeof req.body?.on === 'boolean', 'Say if the test code is on or off.');
+  test.setCodeOn(req.body.on);
+  ok(res, { test: test.testState() });
+});
 admin.delete('/tools-test', (req, res) => { test.stopTest(); ok(res); });
 admin.get('/tools/:id/versions', (req, res) => ok(res, { versions: tools.versions(req.params.id) }));
 admin.get('/tools/:id/versions/:version', (req, res) => {

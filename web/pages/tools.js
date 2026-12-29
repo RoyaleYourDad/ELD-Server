@@ -200,14 +200,17 @@ async function stopTest() {
   leaveFolder();
   await act(() => api('DELETE', '/tools-test'), 'Test stopped. Your Chrome goes back to the normal tools within a minute.', reload);
 }
+const changeCode = () => act(() => api('POST', '/tools-test/code'), 'New test code. Paste it into Access key in the extension.', (reply) => { ({ test } = reply); draw(); });
+const turnCode = (on) => act(() => api('PUT', '/tools-test/code', { on }), on ? 'The test code works again.' : 'The test code is off. Every Chrome goes back to the normal tools within a minute.', (reply) => { ({ test } = reply); draw(); });
 const copyCode = () => navigator.clipboard.writeText(test.code).then(() => toast('Test code copied.'), () => toast('Select the code and copy it yourself.', { bad: true }));
 const clock = (at) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
 const tryOut = () => h('section', { class: 'howto', key: 'try' }, h('h2', {}, 'Edit and test on your PC'),
   h('p', {}, 'Only the Chrome with your test code gets your edits. The team keeps the normal tools until you publish.'),
   h('ol', {},
-    h('li', {}, h('b', {}, 'Connect your Chrome, only once.'), ' Open the extension, go to Settings, paste this into Access key and press Connect.',
-      h('div', { class: 'actions' }, h('code', {}, test.code), h('button', { type: 'button', onclick: copyCode }, 'Copy'), h('span', { class: test.connected ? 'good' : 'soft' }, test.connected ? `Connected, last checked ${clock(test.seenAt)}` : 'Not connected yet'))),
+    h('li', {}, h('b', {}, 'Connect your Chrome.'), ' Open the extension, go to Settings, paste this into Access key and press Connect.',
+      h('div', { class: 'actions' }, h('label', { class: 'onoff' }, h('span', { class: test.on ? null : 'bad' }, test.on ? 'On' : 'Off'), h('input', { type: 'checkbox', role: 'switch', checked: test.on, 'aria-label': 'Test code works', onchange: (event) => turnCode(event.target.checked) })), h('code', {}, test.code), h('button', { type: 'button', onclick: copyCode }, 'Copy'), h('button', { type: 'button', onclick: changeCode }, 'Rotate code'), h('span', { class: test.connected ? 'good' : 'soft' }, !test.on ? 'Turned off, nobody can test' : test.connected ? `Connected, last checked ${clock(test.seenAt)}` : 'Not connected yet')),
+      h('p', { class: 'soft' }, Date.now() < test.codeUntil ? `The code changes by itself on ${full(test.codeUntil)}, or when your test ends if you are testing then. Paste the new one after that.` : 'The code changes by itself when this test ends. Paste the new one after that.')),
     h('li', {}, h('b', {}, 'Get the files.'), ' Press Download all, right-click the zip and choose Extract All. HOW TO EDIT.txt says what each file does.'),
     h('li', {}, h('b', {}, 'Choose that folder here.'), ' Keep this page open while you work.',
       h('div', { class: 'actions' }, canWatch()
@@ -217,7 +220,7 @@ const tryOut = () => h('section', { class: 'howto', key: 'try' }, h('h2', {}, 'E
     h('li', {}, h('b', {}, 'Change a file and save it.'), ' Then press Sync now in the extension and reload the log page.')),
   folderProblems.length > 0 && h('div', { class: 'testing', role: 'status' }, h('b', { class: 'bad' }, 'Fix this, then save the file again'), folderProblems.map((text) => h('p', { key: text }, text)), test.tools.length > 0 && h('p', { class: 'soft' }, 'Your Chrome keeps the last good copy until then.')),
   test.tools.length > 0 ? h('div', { class: 'testing' }, h('b', {}, 'In your Chrome only'),
-    h('ul', { class: 'plan' }, test.tools.map((t) => h('li', { key: t.id }, h('div', {}, h('b', {}, t.name), h('span', { class: t.arrived ? 'good' : 'soft' }, t.arrived ? 'Your Chrome has it. Reload the log page.' : 'Waiting for your Chrome. Press Sync now in the extension.')),
+    h('ul', { class: 'plan' }, test.tools.map((t) => h('li', { key: t.id }, h('div', {}, h('b', {}, t.name), h('span', { class: t.arrived ? 'good' : 'soft' }, t.arrived ? 'Your Chrome has it. Reload the log page.' : test.on ? 'Waiting for your Chrome. Press Sync now in the extension.' : 'The test code is off. Turn it on to test this.')),
       h('p', { class: 'soft' }, `Saved ${clock(t.at)}: ${t.files.slice(0, 8).map((f) => (f.kind === 'changed' ? f.file : `${f.file} (${f.kind})`)).join(', ')}${t.files.length > 8 ? ` and ${t.files.length - 8} more` : ''}`)))),
     h('p', { class: 'soft' }, 'Marks and notes you save while testing are real.'),
     h('div', { class: 'actions' }, h('input', { type: 'text', maxlength: 300, placeholder: 'What did you change?', 'aria-label': 'What did you change?', value: testNote, oninput: (event) => { testNote = event.target.value; draw(); } }),

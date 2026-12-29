@@ -8,6 +8,7 @@ import { get } from './db.js';
 import { sampleLog } from './sample-log.js';
 
 const engines = new Map();
+export const forgetEngines = () => engines.clear();
 async function engine(toolId, entry) {
   const row = get('SELECT version FROM tools WHERE id = ?', toolId);
   if (!row) throw new Oops(409, 'The tool this needs is not on the server.');

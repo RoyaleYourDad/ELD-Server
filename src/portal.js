@@ -174,6 +174,7 @@ export function saveList(companies) {
 
 // What the extensions download. The short names are the fixed format.
 let listCache = null;
+export const forgetList = () => { listCache = null; };
 export function listForExtensions(fresh = false) {
   if (listCache && !fresh) return listCache;
   const info = meta('list');

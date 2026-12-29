@@ -99,6 +99,7 @@ export function checkTool(input) {
 // ---- Reading ---------------------------------------------------------------------
 
 const cache = new Map(); // `${id}:${version}` -> { meta, files }
+export const forgetVersions = () => cache.clear();
 export function versionOf(id, version) {
   const key = `${id}:${version}`;
   if (!cache.has(key)) {

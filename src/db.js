@@ -167,7 +167,11 @@ export function setMeta(key, value) {
   run('INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
 }
 
-const { user_version: version } = db.prepare('PRAGMA user_version').get();
-for (let next = version; next < MIGRATIONS.length; next += 1) {
-  db.exec(`BEGIN; ${MIGRATIONS[next]} PRAGMA user_version = ${next + 1}; COMMIT;`);
+export const LATEST = MIGRATIONS.length;
+export function migrate(file) {
+  const { user_version: version } = file.prepare('PRAGMA user_version').get();
+  for (let next = version; next < LATEST; next += 1) {
+    file.exec(`BEGIN; ${MIGRATIONS[next]} PRAGMA user_version = ${next + 1}; COMMIT;`);
+  }
 }
+migrate(db);

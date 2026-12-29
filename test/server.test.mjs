@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { GOOD, startPortal, state as portal } from './fake-portal.mjs';
 import { KEY, NO_RIGHTS, office, startOffice } from './fake-office.mjs';
@@ -650,4 +651,57 @@ test('all tools as a zip: download, edit, check, upload', async () => {
   assert.equal(await cssFor(withNext), '/* fifth */');
   await good('DELETE', '/api/admin/tools-test');
   for (const id of ['hello', 'extra']) await good('DELETE', `/api/admin/tools/${id}`);
+});
+
+test('a backup can be uploaded and put back', async () => {
+  const send = async (data, go = '', headers = {}) => {
+    const res = await fetch(`${URL_}/api/admin/restore${go}`, { method: 'POST', headers: { cookie, 'x-eld-admin': '1', 'content-type': 'application/zip', ...headers }, body: data });
+    return { status: res.status, json: await res.json() };
+  };
+  const folder = path.join(dir, 'backups');
+  const names = async () => (await good('GET', '/api/admin/team')).people.map((p) => p.name).sort();
+  const { name } = await good('POST', '/api/admin/backups');
+  const file = fs.readFileSync(path.join(folder, name));
+  const before = await names();
+  const config = (await good('GET', '/api/health')).revision;
+  const code = (await good('GET', '/api/admin/tools')).test.code;
+  await sleep(1100); // backups are named by the second
+  await good('POST', '/api/admin/people', { name: 'Later Person', email: 'later@test.example' });
+  const css = JSON.parse(JSON.stringify(await good('GET', '/api/admin/tools'))).tools?.length;
+
+  assert.equal((await send(file, '?go=1', { cookie: '' })).status, 401);
+  assert.equal((await send(Buffer.from('{"old":"json"}'), '?go=1')).status, 400);
+  const broken = Buffer.from(file);
+  broken.fill(7, 4096);
+  assert.equal((await send(broken, '?go=1')).status, 400);
+  const strange = path.join(dir, 'strange.db');
+  const other = new DatabaseSync(strange);
+  other.exec('CREATE TABLE x (a); PRAGMA user_version = 6;');
+  other.close();
+  assert.equal((await send(fs.readFileSync(strange), '?go=1')).status, 400);
+  // Reads as a backup, but a value in it cannot be used: everything is taken back.
+  const halfway = path.join(dir, 'halfway.db');
+  fs.writeFileSync(halfway, file);
+  const edit = new DatabaseSync(halfway);
+  edit.exec("INSERT INTO meta VALUES ('odd', '{')");
+  edit.close();
+  assert.equal((await send(fs.readFileSync(halfway), '?go=1')).status, 400);
+  assert.ok((await names()).includes('Later Person'));
+
+  const look = await send(file);
+  assert.equal(look.json.found.people, before.length);
+  assert.equal(look.json.now.people, before.length + 1);
+  assert.ok((await names()).includes('Later Person'), 'looking changes nothing');
+  const done = await send(file, '?go=1');
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  assert.deepEqual(await names(), before);
+  assert.ok((await good('GET', '/api/health')).revision > config, 'extensions notice the change');
+  const after = await good('GET', '/api/admin/tools');
+  assert.equal(after.test.code, code);
+  assert.equal(after.tools?.length, css);
+  assert.ok((await good('GET', '/api/admin/log')).log.some((l) => l.what === 'Restored a backup'));
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('uploaded-')), []);
+  // The data from before is kept and can be put back the same way.
+  assert.equal((await send(fs.readFileSync(path.join(folder, done.json.saved)), '?go=1')).status, 200);
+  assert.ok((await names()).includes('Later Person'));
 });

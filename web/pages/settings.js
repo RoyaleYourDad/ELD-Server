@@ -1,7 +1,7 @@
 import { ago, bytes, clock, full, h, plural, stamp } from '../ui.js';
 import { act, api, app, ask, draw, toast } from '../store.js';
 import { officeText, syncNow } from './team.js';
-import { grid, heading } from '../grid.js';
+import { grid, heading, modal } from '../grid.js';
 
 const LIST_EVERY = [[30, 'Every 30 minutes'], [60, 'Every hour'], [120, 'Every 2 hours'], [180, 'Every 3 hours'], [360, 'Every 6 hours'], [720, 'Every 12 hours'], [1440, 'Once a day'], [0, 'Only by hand']];
 let data = null;
@@ -71,6 +71,42 @@ const officeGroup = (o) => group('Office',
   o.connected && o.differs.length > 0 && row('Different in the office', h('span', {}, o.differs.map((line) => h('span', { key: line, class: 'block' }, line)))),
   o.connected && o.skipped > 0 && row('Removed here', `${plural(o.skipped, 'person', 'people')} you removed from the team ${o.skipped === 1 ? 'is' : 'are'} not added again.`, h('button', { type: 'button', onclick: () => act(() => api('DELETE', '/office/skipped'), 'They can be added again.', reload) }, 'Add them again')));
 
+let restoring = null; // the picked backup: { file, found, now }
+let restoreBusy = false;
+async function pickBackup(event) {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (!file) return;
+  restoreBusy = true;
+  draw();
+  try {
+    restoring = { file, ...(await api('POST', '/restore', file)) };
+  } catch (err) {
+    toast(err.message, { bad: true });
+  }
+  restoreBusy = false;
+  draw();
+}
+async function restoreNow() {
+  restoreBusy = true;
+  draw();
+  await act(() => api('POST', '/restore?go=1', restoring.file), 'The backup is restored. The data from before is saved as the newest backup.', async () => { restoring = null; await reload(); });
+  restoreBusy = false;
+  draw();
+}
+const IN_BACKUP = [['people', 'People on the team'], ['drivers', 'Drivers'], ['problems', 'Open problems'], ['notes', 'Notes'], ['buttons', 'Copy buttons'], ['tools', 'Extension tools']];
+function restoreWindow() {
+  const { file, found, now } = restoring;
+  const close = () => { if (!restoreBusy) { restoring = null; draw(); } };
+  return modal('restore', 'Restore this backup?', close,
+    h('p', {}, `${file.name}. ${found.lastAt ? `The last work in it is from ${full(found.lastAt)}.` : 'There is no work in it yet.'}`),
+    h('div', { class: 'panel' }, grid({ id: 'restore', what: null, rows: IN_BACKUP.map(([id, name]) => ({ id, name })), columns: [
+      { id: 'name', name: '', cell: (r) => r.name }, { id: 'now', name: 'Now', num: true, plain: true, value: (r) => now[r.id] }, { id: 'found', name: 'In the backup', num: true, plain: true, value: (r) => found[r.id] }] })),
+    h('p', {}, 'All data on the server, the extension tools too, is replaced for the whole team, and work done after this backup is gone. Today\'s data is saved as a backup first, so you can go back.'),
+    h('p', { class: 'soft' }, 'Your admin password stays the same and you stay signed in.'),
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'danger', disabled: restoreBusy, onclick: restoreNow }, restoreBusy ? 'Restoring…' : 'Replace all data'), h('button', { type: 'button', disabled: restoreBusy, onclick: close }, 'Cancel')));
+}
+
 // One after another, so Rtelogs is not asked for everyone at once.
 async function testLogins(emails) {
   const waiting = emails.filter((email) => !testing.has(email));
@@ -123,7 +159,8 @@ function view() {
       others.length > 0 && row('Other browsers signed in', others.map((s) => h('span', { key: s.id, class: 'browser' }, h('span', {}, `${browser(s.agent || '')}, ${ago(s.seenAt)}`), h('button', { type: 'button', class: 'text', onclick: () => act(() => api('DELETE', `/sessions/${s.id}`), 'That browser was signed out.', reload) }, 'Sign it out')))),
       row('Appearance', 'Light or dark.', h('div', { class: 'tabs', role: 'group', 'aria-label': 'Appearance' }, [['', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([value, name]) => h('button', { type: 'button', key: name, 'aria-pressed': String((localStorage.theme || '') === value), onclick: () => setTheme(value) }, name))))),
     group('Backups',
-      row('Database backup', [backups.length ? `Last one: ${full(backups[0].at)}. ` : 'None yet. ', 'Made every day by itself. The last 14 are kept on this computer.'], backups.length > 0 && h('a', { class: 'button', href: `/api/admin/backups/${backups[0].name}`, download: backups[0].name }, `Download (${bytes(backups[0].size)})`), h('button', { type: 'button', onclick: () => act(() => api('POST', '/backups'), 'Backup made.', reload) }, 'Back up now'))),
+      row('Database backup', [backups.length ? `Last one: ${full(backups[0].at)}. ` : 'None yet. ', 'Made every day by itself. The last 14 are kept on this computer.'], backups.length > 0 && h('a', { class: 'button', href: `/api/admin/backups/${backups[0].name}`, download: backups[0].name }, `Download (${bytes(backups[0].size)})`), h('label', { class: 'button' }, restoreBusy && !restoring ? 'Checking…' : 'Upload backup', h('input', { type: 'file', accept: '.db', class: 'away', disabled: restoreBusy, onchange: pickBackup })), h('button', { type: 'button', onclick: () => act(() => api('POST', '/backups'), 'Backup made.', reload) }, 'Back up now'))),
+    restoring && restoreWindow(),
   ];
 }
 export const applyTheme = () => { document.documentElement.style.colorScheme = localStorage.theme || ''; };

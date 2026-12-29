@@ -20,6 +20,7 @@ import { renderPreview } from './engine.js';
 import { subscribe, tell } from './live.js';
 import { note, recentLog, takeUndo, undo } from './log.js';
 import { marksOf, saveMarks } from './marks.js';
+import { restore } from './restore.js';
 import { keyIsRight, signedInPerson, staff } from './staff.js';
 
 const WHO = 'Admin';
@@ -386,6 +387,7 @@ admin.post('/login-test', body('4kb'), async (req, res) => ok(res, { test: await
 admin.put('/list-every', body('4kb'), (req, res) => { portal.setListEvery(req.body?.minutes, WHO); ok(res); });
 admin.put('/auto-check', body('4kb'), (req, res) => { checks.setAutoCheck(req.body || {}, WHO); ok(res); });
 admin.post('/backups', (req, res) => { const name = backUp(); note(WHO, 'Made a backup', name); ok(res, { name }); });
+admin.post('/restore', express.raw({ type: () => true, limit: '300mb' }), (req, res) => ok(res, restore(req.body, { go: req.query.go === '1', who: WHO, backUp })));
 admin.get('/backups/:name', (req, res) => {
   const found = backups().find((b) => b.name === req.params.name);
   if (!found) throw new Oops(404, 'That backup is gone.');

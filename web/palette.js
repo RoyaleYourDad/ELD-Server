@@ -1,11 +1,11 @@
 // Search (Ctrl+K): any driver, company, person, message, tool or page.
 import { h, icon } from './ui.js';
 import { api, app, draw, go } from './store.js';
+import { MENU } from './nav.js';
 
 let list = null;
 let text = '';
 let at = 0;
-const PAGES = [['Home', '/'], ['Drivers', '/drivers'], ['Team', '/team'], ['Copy messages', '/copy'], ['Extension tools', '/tools'], ['Settings', '/settings']];
 
 export async function openPalette() {
   if (app.palette) return;
@@ -16,7 +16,7 @@ export async function openPalette() {
   const [fleet, team, copy, tools] = await Promise.all(['/fleet', '/team', '/copy', '/tools'].map((path) => api('GET', path).catch(() => null)));
   const companies = new Map((fleet?.companies || []).map((c) => [c.uid, c.name]));
   list = [
-    ...PAGES.map(([name, href]) => ({ name, href, kind: 'Page' })),
+    ...MENU.flatMap(([, items]) => items).map(([href, name]) => ({ name, href, kind: 'Page' })),
     ...(team?.people || []).map((p) => ({ name: p.name, more: [p.operatorId, p.email].filter(Boolean).join(' '), href: `/team/${p.id}`, kind: 'Team' })),
     ...(fleet?.drivers || []).map((d) => ({ name: d.name, more: [d.source === 'zms' ? 'ZMS' : companies.get(d.company), d.publicId || (d.source === 'zms' && d.uid), d.username].filter(Boolean).join(' · '), href: `/driver/${encodeURIComponent(d.uid)}`, kind: 'Driver' })),
     ...(fleet?.companies || []).map((c) => ({ name: c.name, more: c.usdot ? `USDOT ${c.usdot}` : '', href: `/drivers/${encodeURIComponent(c.uid)}`, kind: 'Company' })),
@@ -30,7 +30,7 @@ const close = () => { app.palette = false; draw(); };
 function find() {
   if (!list) return [];
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return list.slice(0, 6);
+  if (!words.length) return list.slice(0, 10);
   return list.map((item) => {
     const name = item.name.toLowerCase();
     const all = `${name} ${(item.more || '').toLowerCase()}`;

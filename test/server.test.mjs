@@ -62,15 +62,15 @@ const finding = (code, at, more = {}) => ({ code, severity: 'high', title: code,
 const checkOf = (findings, from = Date.now() - 7 * 24 * HOUR, to = Date.now()) => ({ driver: { uid: 'c1-d0', firstName: 'First0', lastName: 'Last-c1' }, from, to, tz: 'America/Chicago', truck: '9', duty: [[from, to, 'off']], findings });
 
 test('first run: password, sign-in, sign-out', async () => {
-  assert.equal((await call('GET', '/api/admin/today')).status, 401);
+  assert.equal((await call('GET', '/api/admin/overview')).status, 401);
   assert.equal((await call('POST', '/api/admin/setup', { password: 'short' })).status, 400);
   const made = await call('POST', '/api/admin/setup', { password: 'a long test password' });
   cookie = made.headers.get('set-cookie').split(';')[0];
   assert.match(made.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
   assert.equal((await call('POST', '/api/admin/setup', { password: 'another long password' })).status, 409);
-  await good('GET', '/api/admin/today');
+  await good('GET', '/api/admin/overview');
   assert.equal((await call('POST', '/api/admin/people', { name: 'X' }, { 'x-eld-admin': '' })).status, 403);
-  assert.equal((await call('GET', '/api/admin/today', undefined, { cookie: `admin_token=${'0'.repeat(64)}` })).status, 401);
+  assert.equal((await call('GET', '/api/admin/overview', undefined, { cookie: `admin_token=${'0'.repeat(64)}` })).status, 401);
 });
 
 test('five wrong passwords lock that address for a while', async () => {
@@ -146,7 +146,7 @@ test('marks: who may, conflicts, rules', async () => {
   const again = await call('GET', '/api/lr/marks', undefined, ANA);
   assert.deepEqual(again.json.marks, marks);
   assert.equal((await call('GET', '/api/lr/marks', undefined, { ...ANA, 'if-none-match': again.headers.get('etag') })).status, 304);
-  const { feed } = await good('GET', '/api/admin/today');
+  const { feed } = await good('GET', '/api/admin/overview');
   assert.deepEqual([feed[0].who, feed[0].kind, feed[0].n, feed[0].alarms, feed[0].driver], ['Ana', 'mark', 2, 1, 'First0 Last-c1']);
 });
 
@@ -167,7 +167,7 @@ test('ZMS is its own app: proof, separate marks, names, counts', async () => {
   await good('PUT', '/api/lr/marks', { marks, baseRevision: 0, names: { 'zms:12:345': ['Omar', 'Farouk'], 'zms:9:999': ['Not', 'Reviewed'] } }, PROVEN);
   const now = (await good('GET', '/api/admin/team')).people.find((p) => p.name === 'Ana');
   assert.deepEqual([now.apps.zms.drivers, now.apps.zms.marks, now.apps.rtelogs.drivers, now.apps.rtelogs.marks], [2, 3, 1, 2]);
-  const { feed, status } = await good('GET', '/api/admin/today');
+  const { feed, status } = await good('GET', '/api/admin/overview');
   assert.deepEqual(feed.filter((w) => w.source === 'zms').map((w) => w.driver).sort(), ['Omar Farouk', 'ZMS driver 346']);
   assert.equal(feed.filter((w) => w.source === 'rtelogs').length, 1);
   assert.deepEqual([status.zms.people, status.zms.drivers, status.zms.last > 0], [2, 2, true]);
@@ -183,7 +183,7 @@ test('checks become problems, and fix themselves', async () => {
   assert.equal((await call('POST', '/api/work/checks', { ...checkOf([]), findings: [{ code: '<b>', severity: 'high' }] }, ANA)).status, 400);
   let r = await good('POST', '/api/work/checks', checkOf([finding('EH-001', at), finding('ODO-001', at2), finding('ODO-001', at2)]), ANA);
   assert.deepEqual([r.found, r.added, r.fixed], [3, 3, 0]);
-  let { drivers, summary } = await good('GET', '/api/admin/today');
+  let { drivers, summary } = await good('GET', '/api/admin/overview');
   assert.equal(drivers.length, 1);
   assert.equal(drivers[0].problems.length, 3);
   assert.equal(summary.checked, 1);
@@ -193,7 +193,7 @@ test('checks become problems, and fix themselves', async () => {
   await good('PATCH', `/api/work/problems/${first.id}`, { take: true }, ANA);
   r = await good('POST', '/api/work/checks', checkOf([finding('EH-001', at), finding('ODO-001', at2)]), ANA);
   assert.deepEqual([r.added, r.fixed], [0, 1], 'the third is gone, the ignored one stays ignored');
-  ({ drivers } = await good('GET', '/api/admin/today'));
+  ({ drivers } = await good('GET', '/api/admin/overview'));
   assert.deepEqual(drivers[0].problems.map((p) => p.code), ['EH-001']);
   assert.ok(drivers[0].problems[0].takenBy);
   // A window that does not cover the problem says nothing about it.
@@ -201,12 +201,35 @@ test('checks become problems, and fix themselves', async () => {
   assert.equal(r.fixed, 0);
   r = await good('POST', '/api/work/checks', checkOf([]), ANA);
   assert.equal(r.fixed, 1);
-  assert.equal((await good('GET', '/api/admin/today')).drivers.length, 0);
+  assert.equal((await good('GET', '/api/admin/overview')).drivers.length, 0);
   r = await good('POST', '/api/work/checks', checkOf([finding('EH-001', at)]), ANA);
   assert.equal(r.added, 1, 'it came back');
   const { driver } = await good('GET', '/api/admin/drivers/c1-d0');
   assert.equal(driver.problems.filter((p) => p.state === 'open').length, 1);
   assert.equal(driver.checks.length, 5);
+});
+
+test('many problems change at once, all or nothing', async () => {
+  const at = new Date(Date.now() - 30 * HOUR).toISOString();
+  const at2 = new Date(Date.now() - 20 * HOUR).toISOString();
+  await good('POST', '/api/work/checks', checkOf([finding('EH-001', at), finding('SPD-001', at2)]), ANA);
+  const list = async (state) => (await good('GET', `/api/admin/problems?state=${state}`)).problems;
+  const open = await list('open');
+  assert.deepEqual(open.map((p) => p.code).sort(), ['EH-001', 'SPD-001']);
+  assert.ok(open.every((p) => p.driver && p.source === 'rtelogs'));
+  assert.equal((await good('GET', '/api/admin/nav')).problems, 2);
+  assert.equal((await good('GET', '/api/admin/overview')).apps.rtelogs.problems, 2);
+  assert.equal((await call('POST', '/api/admin/problems', { ids: [], state: 'fixed' })).status, 400);
+  assert.equal((await call('POST', '/api/admin/problems', { ids: [open[0].id, 999999], state: 'fixed' })).status, 404);
+  assert.equal((await list('open')).length, 2, 'all or nothing');
+  const { people } = await good('GET', '/api/admin/problems');
+  await good('POST', '/api/admin/problems', { ids: open.map((p) => p.id), personId: people[0].id });
+  assert.ok((await list('open')).every((p) => p.takenBy === people[0].id));
+  await good('POST', '/api/admin/problems', { ids: open.map((p) => p.id), state: 'fixed' });
+  assert.equal((await list('open')).length, 0);
+  await good('POST', '/api/admin/problems', { ids: [open.find((p) => p.code === 'EH-001').id], state: 'open' });
+  const { feed } = await good('GET', '/api/admin/activity?from=1');
+  assert.ok(feed.some((w) => w.kind === 'fixed') && feed.some((w) => w.kind === 'check' && w.who === 'Ana'));
 });
 
 test('notes are shared, and undo brings one back', async () => {

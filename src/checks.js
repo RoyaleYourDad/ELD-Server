@@ -1,10 +1,10 @@
 // Log checks: what was found, what is still wrong, who fixes it, and notes.
-import { all, get, meta, run, setMeta, tx } from './db.js';
+import { COMPANY, all, get, meta, run, setMeta, tx } from './db.js';
 import { Oops, need } from './errors.js';
 import { checkLog } from './engine.js';
 import { note, undoable } from './log.js';
 import { tell } from './live.js';
-import { addWork, findByAnyEmail, pulse } from './people.js';
+import { APPS, addWork, findByAnyEmail, pulse } from './people.js';
 import { knowZmsDriver } from './marks.js';
 import { fetchLog, withSignIn } from './portal.js';
 
@@ -89,7 +89,7 @@ export function saveCheck(input, email = null) {
 
 // ---- Problems -----------------------------------------------------------------------
 
-export function changeProblem(id, { state, takenBy }, { email = null, who }) {
+export function changeProblem(id, { state, takenBy }, { email = null, who, quiet = false }) {
   const p = get('SELECT * FROM problems WHERE id = ?', id);
   if (!p) throw new Oops(404, 'This problem is gone.');
   if (state !== undefined) {
@@ -101,7 +101,14 @@ export function changeProblem(id, { state, takenBy }, { email = null, who }) {
     need(takenBy === null || get('SELECT 1 FROM people WHERE id = ?', takenBy), 'Pick someone from the team.');
     run('UPDATE problems SET taken_by = ? WHERE id = ?', takenBy, id);
   }
-  tell('board', { driver: p.driver_uid });
+  if (!quiet) tell('board', { driver: p.driver_uid });
+}
+
+// The same change to many problems at once.
+export function changeProblems(ids, { state, personId }, who) {
+  need(Array.isArray(ids) && ids.length && ids.length <= 5000 && ids.every(Number.isInteger), 'Pick at least one problem.');
+  tx(() => { for (const id of ids) changeProblem(id, { state, takenBy: personId }, { who, quiet: true }); });
+  tell('board');
 }
 
 export function assignDriver(uid, personId) {
@@ -114,7 +121,7 @@ const problemOut = (p) => ({ id: p.id, code: p.code, severity: p.severity, title
 
 // ---- Pages -----------------------------------------------------------------------------
 
-const driverRow = `SELECT d.*, c.name AS company, c.tz AS company_tz, c.usdot FROM drivers d LEFT JOIN companies c ON c.uid = d.company_uid`;
+const driverRow = `SELECT d.*, ${COMPANY}, c.tz AS company_tz, c.usdot FROM drivers d LEFT JOIN companies c ON c.uid = d.company_uid`;
 const lastCheck = (uid) => get('SELECT * FROM checks WHERE driver_uid = ? ORDER BY at DESC LIMIT 1', uid);
 const checkOut = (c) => c && { at: c.at, email: c.email, from: c.from_ms, to: c.to_ms, tz: c.tz, high: c.high, medium: c.medium, low: c.low, truck: c.truck };
 
@@ -135,25 +142,50 @@ export function board() {
   return { drivers };
 }
 
+export function problemList(state) {
+  need(['open', 'fixed', 'ignored'].includes(state), 'state must be open, fixed or ignored.');
+  const drivers = new Map(all(`${driverRow} WHERE d.uid IN (SELECT driver_uid FROM problems)`).map((d) => [d.uid, d]));
+  return all('SELECT * FROM problems WHERE state = ? ORDER BY log_at DESC LIMIT 5000', state).map((p) => {
+    const d = drivers.get(p.driver_uid);
+    return { ...problemOut(p), driverUid: p.driver_uid, driver: d ? nameOf(d) : 'Removed driver', source: d?.source || 'rtelogs', company: d?.company || null };
+  });
+}
+
+// One line per app: what is there, and what was done since a moment.
+export function byApp(since) {
+  const count = (sql, ...params) => new Map(all(sql, ...params).map((row) => [row.source, row]));
+  const drivers = count('SELECT source, COUNT(*) AS n FROM drivers WHERE active = 1 GROUP BY source');
+  const work = count(`SELECT source, COUNT(DISTINCT CASE WHEN kind = 'mark' THEN driver_uid END) AS reviewed, SUM(CASE WHEN kind = 'mark' THEN n ELSE 0 END) AS stops, COUNT(DISTINCT NULLIF(email, '')) AS people, MAX(at) AS last
+    FROM work WHERE at >= ? GROUP BY source`, since);
+  const checked = count('SELECT d.source, COUNT(DISTINCT c.driver_uid) AS n FROM checks c JOIN drivers d ON d.uid = c.driver_uid WHERE c.at >= ? GROUP BY d.source', since);
+  const open = count("SELECT d.source, COUNT(*) AS n, COUNT(DISTINCT p.driver_uid) AS drivers FROM problems p JOIN drivers d ON d.uid = p.driver_uid WHERE p.state = 'open' GROUP BY d.source");
+  return Object.fromEntries(APPS.map((app) => [app, {
+    drivers: drivers.get(app)?.n || 0, reviewed: work.get(app)?.reviewed || 0, stops: work.get(app)?.stops || 0, people: work.get(app)?.people || 0,
+    checked: checked.get(app)?.n || 0, problems: open.get(app)?.n || 0, problemDrivers: open.get(app)?.drivers || 0,
+  }]));
+}
+
 export function summary(since) {
   const one = (sql, ...params) => Object.values(get(sql, ...params))[0] || 0;
   return {
     checked: one('SELECT COUNT(DISTINCT driver_uid) FROM checks WHERE at >= ?', since),
     reviewed: one("SELECT COUNT(DISTINCT driver_uid) FROM work WHERE kind = 'mark' AND at >= ?", since),
     fixed: one("SELECT SUM(n) FROM work WHERE kind = 'fixed' AND at >= ?", since),
-    everChecked: one('SELECT COUNT(DISTINCT driver_uid) FROM checks'),
+    everChecked: one("SELECT COUNT(DISTINCT c.driver_uid) FROM checks c JOIN drivers d ON d.uid = c.driver_uid WHERE d.active = 1 AND d.source = 'rtelogs'"),
     drivers: one("SELECT COUNT(*) FROM drivers WHERE active = 1 AND source = 'rtelogs'"),
   };
 }
 
 // Newest first. Work by one person on one driver within 15 minutes is one line.
-export function feed(since, limit = 80) {
+export function feed(since, limit = 80, until = Date.now() + 1000) {
   const names = new Map(all('SELECT name, email, zms_email FROM people').flatMap((p) => [[p.email, p.name], [p.zms_email, p.name]]));
   const lines = [];
-  for (const row of all(`SELECT w.*, w.driver_uid AS uid, d.first_name, d.last_name, d.username, c.name AS company FROM work w LEFT JOIN drivers d ON d.uid = w.driver_uid
-    LEFT JOIN companies c ON c.uid = d.company_uid WHERE w.at >= ? ORDER BY w.at DESC LIMIT 4000`, since)) {
-    const same = lines.find((l) => l.email === row.email && l.source === row.source && l.driverUid === row.driver_uid && l.kind === row.kind && l.first - row.at < 15 * 60000);
-    if (same) {
+  const newest = new Map();
+  for (const row of all(`SELECT w.*, w.driver_uid AS uid, d.first_name, d.last_name, d.username, ${COMPANY} FROM work w LEFT JOIN drivers d ON d.uid = w.driver_uid
+    LEFT JOIN companies c ON c.uid = d.company_uid WHERE w.at >= ? AND w.at < ? ORDER BY w.at DESC LIMIT 20000`, since, until)) {
+    const key = [row.email, row.source, row.driver_uid, row.kind].join('|');
+    const same = newest.get(key);
+    if (same && same.first - row.at < 15 * 60000) {
       same.n = row.kind === 'check' ? same.n : same.n + row.n;
       same.alarms = row.kind === 'check' ? same.alarms : same.alarms + row.alarms;
       same.first = row.at;
@@ -161,6 +193,7 @@ export function feed(since, limit = 80) {
     }
     if (lines.length >= limit) break;
     lines.push({ source: row.source, at: row.at, first: row.at, email: row.email, who: names.get(row.email) || row.email || 'Server', driverUid: row.driver_uid, driver: row.first_name === null ? 'a driver no longer on the list' : nameOf(row), company: row.company, kind: row.kind, n: row.n, alarms: row.alarms });
+    newest.set(key, lines.at(-1));
   }
   return lines;
 }

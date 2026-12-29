@@ -85,6 +85,8 @@ function prepare(sql) {
   return statement;
 }
 export const all = (sql, ...params) => prepare(sql).all(...params);
+// ZMS sends no company names, only a number.
+export const COMPANY = "COALESCE(c.name, CASE WHEN d.source = 'zms' AND d.company_uid <> '' THEN 'ZMS company ' || d.company_uid END) AS company";
 export const get = (sql, ...params) => prepare(sql).get(...params);
 export const run = (sql, ...params) => prepare(sql).run(...params);
 

@@ -3,6 +3,7 @@
 import { h, icon } from '../ui.js';
 import { act, api, ask, draw, go, route, setGuard, toast } from '../store.js';
 import { GROUPS } from '../fields.js';
+import { heading, modal } from '../grid.js';
 
 let data = null;
 let current = null; // the open message: { id, name, body, saved }
@@ -92,15 +93,15 @@ async function remove() {
 function messages() {
   const { buttons, templates, main } = data;
   const inOrder = [...buttons.filter((b) => b.templateId).map((b) => templates.find((t) => t.id === b.templateId)), ...templates.filter((t) => !buttonOf(t.id))];
-  return h('nav', { class: 'card messages', 'aria-label': 'Copy messages' },
+  return h('nav', { class: 'panel messages', 'aria-label': 'Copy messages' },
     h('ul', {}, inOrder.map((t) => { const b = buttonOf(t.id); return h('li', { key: t.id }, h('button', { type: 'button', 'aria-current': current?.id === t.id ? 'true' : null, onclick: () => go(`/copy/${encodeURIComponent(t.id)}`) },
-      h('b', {}, titleOf(t)), h('span', { class: 'soft' }, [t.id === main && 'Copied by the main button', !b?.enabled && 'Hidden from the menu'].filter(Boolean).join('. ') || 'In the menu'))); })),
-    buttons.filter((b) => !b.templateId).map((b) => h('p', { class: 'soft', key: b.id }, `${b.label} copies a part of the page.`)),
-    h('button', { type: 'button', onclick: async () => {
-      const reply = await act(() => api('POST', '/copy/templates', { name: 'New message', body: 'Driver: {{operator.fullName}}\nTruck: {{vehicle.truckNumber}}\n' }), 'Added. Now give it a name and write the text.');
-      if (reply) { await go(`/copy/${reply.id}`); editing = true; draw(); }
-    } }, 'Add a message'));
+      h('b', {}, titleOf(t)), h('span', { class: 'soft' }, [t.id === main && 'Main button', b?.enabled ? 'In the menu' : 'Not in the menu'].filter(Boolean).join(' · ')))); })),
+    buttons.filter((b) => !b.templateId).map((b) => h('p', { class: 'soft', key: b.id }, `${b.label} copies a part of the page.`)));
 }
+const add = async () => {
+  const reply = await act(() => api('POST', '/copy/templates', { name: 'New message', body: 'Driver: {{operator.fullName}}\nTruck: {{vehicle.truckNumber}}\n' }), 'Message added. Give it a name and write the text.');
+  if (reply) { await go(`/copy/${reply.id}`); editing = true; draw(); }
+};
 
 // ---- Reading a message ------------------------------------------------------------------
 
@@ -112,17 +113,17 @@ function reading() {
   const b = buttonOf(current.id);
   const i = data.buttons.indexOf(b);
   const isMain = data.main === current.id;
-  return h('section', { class: 'card message', key: `${current.id}read` },
-    h('div', { class: 'cardhead' }, h('h2', {}, current.name), h('button', { type: 'button', class: 'main', onclick: () => { editing = true; draw(); } }, 'Edit this message')),
-    h('p', { class: 'soft' }, 'This is what gets pasted. The details are filled in from the driver\'s log. Here they come from Sam Carter, an example driver.'),
+  return h('section', { class: 'panel message', key: `${current.id}read` },
+    h('div', { class: 'panelhead' }, h('h2', {}, current.name), h('button', { type: 'button', class: 'main', onclick: () => { editing = true; draw(); } }, 'Edit')),
+    h('p', { class: 'soft' }, 'Preview with an example driver. The real details come from the open log.'),
     bubble(),
     h('ul', { class: 'options' },
       h('li', {}, h('div', {}, h('b', {}, 'Main Copy button'), h('p', { class: 'soft' }, isMain ? 'One click on Copy copies this message.' : 'Use this message when someone clicks Copy without opening the menu.')),
-        isMain ? h('span', { class: 'goodtext' }, 'Used') : h('button', { type: 'button', onclick: () => act(() => api('PUT', '/copy/formats', { main: current.id }), `The Copy button now copies "${current.name}".`, reload) }, 'Use for Copy')),
+        isMain ? h('span', { class: 'good' }, 'In use') : h('button', { type: 'button', onclick: () => act(() => api('PUT', '/copy/formats', { main: current.id }), `The Copy button now copies "${current.name}".`, reload) }, 'Use this message')),
       h('li', {}, h('div', {}, h('b', {}, 'Show in the menu'), h('p', { class: 'soft' }, 'The menu opens with the small arrow next to the Copy button.')),
         h('input', { type: 'checkbox', role: 'switch', checked: Boolean(b?.enabled), 'aria-label': 'Show in the menu', onchange: () => (b ? changeButton(b, { enabled: !b.enabled }) : act(() => api('POST', '/copy/buttons', { label: current.name, templateId: current.id }), null, reload)) })),
       b && data.buttons.length > 1 && h('li', {}, h('div', {}, h('b', {}, 'Place in the menu'), h('p', { class: 'soft' }, `Number ${i + 1} of ${data.buttons.length}`)), h('div', { class: 'actions' }, h('button', { type: 'button', disabled: i === 0, onclick: () => move(b, -1) }, icon('up', 16), 'Up'), h('button', { type: 'button', disabled: i === data.buttons.length - 1, onclick: () => move(b, 1) }, icon('down', 16), 'Down')))),
-    h('button', { type: 'button', class: 'quiet danger', onclick: remove }, 'Delete this message'));
+    h('button', { type: 'button', class: 'plain danger', onclick: remove }, 'Delete message'));
 }
 
 // ---- Writing a message --------------------------------------------------------------------
@@ -137,11 +138,11 @@ function fieldList() {
 }
 
 function writing() {
-  return h('section', { class: 'card message', key: `${current.id}write` },
-    h('div', { class: 'cardhead' }, h('label', { class: 'namefield' }, 'Name', h('input', { type: 'text', maxlength: 200, value: current.name, oninput: (event) => { current.name = event.target.value; draw(); } })),
+  return h('section', { class: 'panel message', key: `${current.id}write` },
+    h('div', { class: 'panelhead' }, h('label', { class: 'namefield' }, 'Name', h('input', { type: 'text', maxlength: 200, value: current.name, oninput: (event) => { current.name = event.target.value; draw(); } })),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'main', disabled: !dirty(), onclick: save }, 'Save'), h('button', { type: 'button', onclick: async () => { if (!dirty() || await ask('Throw away your changes?', 'The message goes back to how it was.', 'Throw away')) discard(); } }, 'Cancel'))),
     h('div', { class: 'writegrid' },
-      h('div', {}, h('h3', {}, 'Text'), h('p', { class: 'soft' }, 'Green labels are filled in from the log. Yellow labels decide when a part is shown. Put ** around words to make them bold.'),
+      h('div', {}, h('h3', {}, 'Text'), h('p', { class: 'soft' }, 'Labels with a solid border are filled in from the log. Labels with a dashed border decide when a part is shown. Put ** around words to make them bold.'),
         h('div', { class: 'editor template', key: String(codes), mount: (node) => {
           let gone = false;
           import('../editor.js').then(({ editor }) => { if (!gone) editorApi = editor(node, { text: current.body, name: 'Message text', template: true, codes, onsave: save, onchange: (body) => { current.body = body; render(); draw(); } }); }, () => toast('The editor did not load. Reload the page.', { bad: true }));
@@ -158,7 +159,7 @@ const OPTIONS = { durationFormat: ['How to write a length of time', [['h+m', '4h
 function formatForm() {
   const { engine, timezone } = data;
   const put = (patch) => act(() => api('PUT', '/copy/formats', { engine: { ...engine, ...patch.engine }, timezone: { ...timezone, ...patch.timezone } }), 'Saved.', async () => { await reload(); render(true); });
-  return h('div', { class: 'fields' },
+  return h('div', { class: 'form wide' },
     Object.entries(OPTIONS).map(([key, [name, options]]) => h('label', { key }, name, h('select', { value: engine[key], onchange: (event) => put({ engine: { [key]: event.target.value } }) }, !options.some(([value]) => value === engine[key]) && h('option', { value: engine[key] }, engine[key]), options.map(([value, text]) => h('option', { value, key: value }, text))))),
     h('label', { key: 'fallback' }, 'What to write when a detail is missing', h('input', { type: 'text', init: engine.fallbackText, onchange: (event) => put({ engine: { fallbackText: event.target.value } }) })),
     h('label', { key: 'tz' }, 'Time zone when the place is unknown', h('select', { value: timezone.defaultTimeZone, onchange: (event) => put({ timezone: { defaultTimeZone: event.target.value } }) }, [...new Set([timezone.defaultTimeZone, 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles'])].map((zone) => h('option', { value: zone, key: zone }, zone.split('/')[1]?.replace(/_/g, ' ') || zone)))),
@@ -166,9 +167,9 @@ function formatForm() {
 }
 
 const view = () => [
-  h('div', { class: 'top' }, h('div', {}, h('h1', {}, 'Copy messages'), h('p', { class: 'lead' }, 'The ready messages your team copies from a driver\'s log with the Copy button.'))),
-  h('div', { class: 'copygrid' }, messages(), current ? (editing ? writing() : reading()) : h('p', { class: 'card empty' }, 'There are no messages yet. Press "Add a message".')),
-  h('section', { class: 'card' }, h('button', { type: 'button', class: 'text', 'aria-expanded': String(formats), onclick: () => { formats = !formats; draw(); } }, formats ? 'Hide how times are written' : 'Change how times are written in all messages'), formats && formatForm()),
+  heading('Copy messages', 'The texts the Copy button puts on the clipboard from a driver\'s log.', h('button', { type: 'button', onclick: () => { formats = true; draw(); } }, 'Time and place format'), h('button', { type: 'button', class: 'main', onclick: add }, 'Add message')),
+  h('div', { class: 'copygrid' }, messages(), current ? (editing ? writing() : reading()) : h('p', { class: 'panel none' }, 'There are no messages yet.')),
+  formats && modal('formats', 'Time and place format', () => { formats = false; draw(); }, h('p', { class: 'soft' }, 'Applies to all messages. Saved at once.'), formatForm(), h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => { formats = false; draw(); } }, 'Close'))),
 ];
 
 export const copy = { id: 'copy', nav: '/copy', topics: ['copy'], title: () => 'Copy messages', load, view, fresh: () => !data };

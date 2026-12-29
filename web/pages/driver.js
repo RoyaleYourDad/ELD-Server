@@ -1,6 +1,8 @@
 // One driver: the log, what is wrong with it, notes, and who worked on it.
-import { ago, appTag, full, h, level, plural, when } from '../ui.js';
+import { APPS, ago, h, level, plural, stamp, when } from '../ui.js';
+import { grid, heading } from '../grid.js';
 import { act, api, draw, link, route } from '../store.js';
+import { lineText } from './activity.js';
 import { logSheet } from '../log-sheet.js';
 
 const DASH = 'https://dash.rtelogs.com';
@@ -45,39 +47,35 @@ function driverSheet({ driver: d, people, signIn }, { reload, checking }) {
   const portal = openUrl(d);
 
   return h('article', { class: 'driver', key: d.uid },
-    h('header', {},
-      h('div', {}, h('h1', {}, d.name),
-        h('p', { class: 'soft' }, [appTag(d.source), d.company && h('span', {}, link(`/drivers/${encodeURIComponent(d.companyUid)}`, {}, d.company)), d.check?.truck && h('span', {}, `Truck ${d.check.truck}`), d.publicId && h('span', {}, `ID ${d.publicId}`), d.username && h('span', {}, `Username ${d.username}`), d.source === 'zms' && h('span', {}, `ID ${d.uid}`)])),
-      h('div', { class: 'actions' },
-        portal && h('a', { class: 'button', href: portal, target: '_blank', rel: 'noreferrer' }, d.source === 'zms' ? 'Open in ZMS' : 'Open in Rtelogs'),
-        d.source === 'rtelogs' && h('button', { type: 'button', class: d.check ? null : 'main', disabled: checking || !signIn, title: signIn ? null : 'Someone on the team has to open Rtelogs with the extension first', onclick: check }, checking ? 'Checking…' : d.check ? 'Check again' : 'Check the log'))),
-    d.check && h('h2', { class: 'part' }, 'The last 8 days'),
-    d.check
-      ? [logSheet({ duty: d.duty, tz: d.tz, from: d.check.from, to: d.check.to, problems: inWindow, picked, onpick: pick }),
-        h('p', { class: 'soft checkline' }, 'Log checked ', when(d.check.at), ` by ${who(d.check.email)}. The marks on the log show where the problems are.`)]
-      : h('div', { class: 'start' }, h('h2', {}, 'This log has not been checked yet'), h('p', {}, d.source === 'rtelogs' ? 'Press "Check the log" to look for problems in the last 8 days: missing certifications, wrong engine hours, wrong odometer and form mistakes.' : 'The server cannot read ZMS logs. Open this driver in ZMS and use Review there.')),
+    heading(d.name, null, portal && h('a', { class: 'button', href: portal, target: '_blank', rel: 'noreferrer' }, d.source === 'zms' ? 'Open in ZMS' : 'Open in Rtelogs'),
+      d.source === 'rtelogs' && h('button', { type: 'button', class: 'main', disabled: checking || !signIn, title: signIn ? null : 'Rtelogs is not connected', onclick: check }, checking ? 'Checking…' : d.check ? 'Check again' : 'Check the log')),
+    h('dl', { class: 'facts' }, [['App', APPS[d.source]], ['Company', d.company && d.source === 'rtelogs' ? link(`/drivers/${encodeURIComponent(d.companyUid)}`, {}, d.company) : d.company], ['ID', d.publicId || (d.source === 'zms' && d.uid)], ['Username', d.username], ['Truck', d.check?.truck], ['Log checked', d.check && stamp(d.check.at)]]
+      .filter(([, value]) => value).map(([name, value]) => h('div', { key: name }, h('dt', {}, name), h('dd', {}, value)))),
+    h('section', { class: 'panel' }, h('h2', {}, 'Log, last 8 days'), d.check
+      ? logSheet({ duty: d.duty, tz: d.tz, from: d.check.from, to: d.check.to, problems: inWindow, picked, onpick: pick })
+      : h('p', { class: 'none' }, d.source === 'rtelogs' ? 'This log has not been checked yet. The check looks for missing certifications, wrong engine hours or odometer, impossible speeds and form mistakes.' : 'The server cannot read ZMS logs. Open this driver in ZMS and use Review there.')),
 
-    d.check && h('section', { class: 'problems' },
-      h('div', { class: 'sectionhead' }, h('h2', {}, open.length ? `${plural(open.length, 'problem')} to fix` : 'No problems left'),
-        open.length > 0 && h('label', {}, 'Who fixes them: ', assignMenu(people, takers.size > 1 ? 'mixed' : [...takers][0], (id) => act(() => api('PUT', `/drivers/${encodeURIComponent(d.uid)}/assign`, { personId: id }), id ? `${people.find((p) => p.id === id).name} fixes them now.` : 'Nobody is on it now.', reload), 'Who fixes these'))),
+    d.check && h('section', { class: 'panel problems' },
+      h('div', { class: 'panelhead' }, h('h2', {}, open.length ? `Open problems (${open.length})` : 'No open problems'),
+        open.length > 0 && h('label', { class: 'choose' }, h('span', {}, 'Assigned to'), assignMenu(people, takers.size > 1 ? 'mixed' : [...takers][0], (id) => act(() => api('PUT', `/drivers/${encodeURIComponent(d.uid)}/assign`, { personId: id }), id ? `${people.find((p) => p.id === id).name} is assigned now.` : 'Nobody is assigned now.', reload), 'Assigned to'))),
       h('ul', {}, open.map((p) => h('li', { key: p.id, id: `problem-${p.id}`, class: picked === p.id ? 'picked' : null, onmouseenter: () => { if (picked !== p.id) { picked = p.id; draw(); } } },
         level(p.severity),
         h('div', { class: 'what' }, h('b', {}, p.title), h('p', {}, p.message), h('p', { class: 'soft' }, `Found ${ago(p.foundAt)} by ${who(p.foundBy)}`)),
-        h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => set(p, { state: 'fixed' }, 'Marked as fixed.') }, 'It is fixed'), h('button', { type: 'button', class: 'quiet', title: 'Not a real problem. It stays hidden in later checks too.', onclick: () => set(p, { state: 'ignored' }, 'It will not be shown again.') }, 'Not a problem'))))),
-      closed.length > 0 && h('button', { type: 'button', class: 'quiet', 'aria-expanded': String(showClosed), onclick: () => { showClosed = !showClosed; draw(); } }, `${showClosed ? 'Hide' : 'Show'} ${plural(closed.length, 'finished problem')}`),
-      showClosed && h('ul', { class: 'closed' }, closed.map((p) => h('li', { key: p.id }, level(p.severity), h('div', { class: 'what' }, h('b', {}, p.title), h('p', {}, p.message), h('p', { class: 'soft' }, `${p.state === 'fixed' ? 'Fixed' : 'Marked as not a problem'} ${ago(p.closedAt)} by ${who(p.closedBy)}`)),
-        h('button', { type: 'button', class: 'quiet', onclick: () => set(p, { state: 'open' }, 'Back on the list.') }, 'Put it back'))))),
+        h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => set(p, { state: 'fixed' }, 'Marked as fixed.') }, 'Fixed'), h('button', { type: 'button', class: 'plain', title: 'Not a real problem. It stays hidden in later checks.', onclick: () => set(p, { state: 'ignored' }, 'Ignored from now on.') }, 'Ignore'))))),
+      closed.length > 0 && h('button', { type: 'button', class: 'plain', 'aria-expanded': String(showClosed), onclick: () => { showClosed = !showClosed; draw(); } }, `${showClosed ? 'Hide' : 'Show'} ${plural(closed.length, 'closed problem')}`),
+      showClosed && h('ul', { class: 'closed' }, closed.map((p) => h('li', { key: p.id }, level(p.severity), h('div', { class: 'what' }, h('b', {}, p.title), h('p', {}, p.message), h('p', { class: 'soft' }, `${p.state === 'fixed' ? 'Fixed' : 'Ignored'} ${ago(p.closedAt)} by ${who(p.closedBy)}`)),
+        h('button', { type: 'button', class: 'plain', onclick: () => set(p, { state: 'open' }, 'Opened again.') }, 'Reopen'))))),
 
-    h('section', { class: 'notes' }, h('h2', {}, 'Notes'), h('p', { class: 'soft' }, 'Things worth knowing about this driver.'),
+    h('section', { class: 'panel notes' }, h('h2', {}, 'Notes'),
       h('ul', {}, d.notes.map((n) => h('li', { key: n.id }, h('p', {}, n.body), h('p', { class: 'soft' }, `${n.by}, `, when(n.at), ' ', h('button', { type: 'button', class: 'text', onclick: () => act(() => api('DELETE', `/notes/${n.id}`), 'Note removed.', reload) }, 'Remove'))))),
       h('form', { onsubmit: (event) => {
         event.preventDefault();
         const field = event.target.elements.note;
         act(() => api('POST', `/drivers/${encodeURIComponent(d.uid)}/notes`, { body: field.value }), null, () => { field.value = ''; return reload(); });
-      } }, h('input', { name: 'note', type: 'text', required: true, maxlength: 2000, placeholder: 'For example: speaks Spanish, call after 6 PM', 'aria-label': 'New note' }), h('button', {}, 'Add note'))),
+      } }, h('input', { name: 'note', type: 'text', required: true, maxlength: 2000, placeholder: 'Write a note', 'aria-label': 'New note' }), h('button', {}, 'Add note'))),
 
-    d.work.length > 0 && h('section', { class: 'history' }, h('h2', {}, 'Who worked on this driver'),
-      h('ul', {}, workLines(d.work).slice(0, 12).map((w) => h('li', { key: `${w.at}${w.kind}` }, h('span', { title: full(w.at) }, ago(w.at)), h('span', {}, who(w.email)), h('span', {}, workText(w)))))));
+    h('section', { class: 'panel' }, h('h2', {}, 'Work on this driver'), grid({ id: `done${d.uid}`, keyOf: (w) => `${w.at}${w.kind}`, rows: workLines(d.work), size: 15, what: ['action'], none: 'Nobody has worked on this driver yet.', columns: [
+      { id: 'at', name: 'Time', cell: (w) => stamp(w.at) }, { id: 'who', name: 'Person', cell: (w) => who(w.email) }, { id: 'what', name: 'Action', class: 'wide', cell: lineText }] })));
 }
 
 function workLines(work) {
@@ -89,7 +87,6 @@ function workLines(work) {
   }
   return out;
 }
-export const workText = (w) => (w.kind === 'mark' ? `reviewed ${plural(w.n, 'stop')}${w.alarms ? `, ${w.alarms} marked wrong` : ''}` : w.kind === 'check' ? `checked the log${w.alarms ? `, found ${plural(w.alarms, 'problem')}` : ', nothing wrong'}` : `fixed ${plural(w.n, 'problem')}`);
 
 let data = null;
 let checking = false;
@@ -105,5 +102,5 @@ export const driver = {
     checking = message.now === data?.driver.name;
     return true;
   },
-  view: () => [h('p', { class: 'crumb' }, link('/drivers', {}, 'All drivers')), driverSheet(data, { reload: async () => { await load(); draw(); }, checking })],
+  view: () => [h('p', { class: 'crumb' }, link('/drivers', {}, 'Drivers'), ' / '), driverSheet(data, { reload: async () => { await load(); draw(); }, checking })],
 };

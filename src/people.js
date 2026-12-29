@@ -1,4 +1,4 @@
-import { all, get, run } from './db.js';
+import { COMPANY, all, get, run } from './db.js';
 import { Oops, need } from './errors.js';
 import { undoable } from './log.js';
 import { bumpConfig } from './copy.js';
@@ -134,7 +134,7 @@ export function team({ from, to }) {
 export function personDays(id, from) {
   const p = get('SELECT * FROM people WHERE id = ?', id);
   if (!p) throw new Oops(404, 'This person was removed.');
-  return all(`SELECT w.at, w.kind, w.n, w.alarms, w.source, w.driver_uid AS driverUid, TRIM(d.first_name || ' ' || d.last_name) AS driver, c.name AS company
+  return all(`SELECT w.at, w.kind, w.n, w.alarms, w.source, w.driver_uid AS driverUid, TRIM(d.first_name || ' ' || d.last_name) AS driver, ${COMPANY}
     FROM work w LEFT JOIN drivers d ON d.uid = w.driver_uid LEFT JOIN companies c ON c.uid = d.company_uid
     WHERE ((w.source = 'rtelogs' AND w.email = ?) OR (w.source = 'zms' AND w.email = ?)) AND w.at >= ? ORDER BY w.at DESC LIMIT 2000`, p.email || '', p.zms_email || '', from);
 }

@@ -1,4 +1,5 @@
-import { ago, full, h, icon, plural, when } from '../ui.js';
+import { ago, full, h, plural, stamp } from '../ui.js';
+import { grid, heading, tabs } from '../grid.js';
 import { act, api, ask, draw, go, link, route, setGuard, toast } from '../store.js';
 
 let data = null;
@@ -25,7 +26,7 @@ async function turn(tool, on) {
   if (!on && !(await ask(`Turn off ${tool.meta.name} for everyone?`, 'It stops on every computer within about 5 minutes, once the Rtelogs page is reloaded. You can turn it on again here any time.', 'Turn off'))) return draw();
   await act(() => api('POST', `/tools/${tool.id}/pause`, { paused: !on }), `${tool.meta.name} is ${on ? 'on' : 'off'} for everyone.`, reload);
 }
-const onOff = (tool) => h('label', { class: 'onoff' }, h('span', { class: tool.paused ? 'badtext' : 'goodtext' }, tool.paused ? 'Off' : 'On'), h('input', { type: 'checkbox', role: 'switch', checked: !tool.paused, 'aria-label': `${tool.meta.name} for everyone`, onchange: (event) => turn(tool, event.target.checked) }));
+const onOff = (tool) => h('label', { class: 'onoff' }, h('span', { class: tool.paused ? 'bad' : null }, tool.paused ? 'Off' : 'On'), h('input', { type: 'checkbox', role: 'switch', checked: !tool.paused, 'aria-label': `${tool.meta.name} for everyone`, onchange: (event) => turn(tool, event.target.checked) }));
 
 const changedFiles = () => (work ? [...new Set([...Object.keys(work.files), ...Object.keys(work.saved)])].filter((name) => work.files[name] !== work.saved[name]) : []);
 const dirty = () => changedFiles().length > 0;
@@ -121,16 +122,15 @@ function toolPage(tool) {
   const names = Object.keys(work.files).filter((name) => !words || name.toLowerCase().includes(words) || work.files[name].toLowerCase().includes(words)).sort();
   const live = versions.find((v) => v.version === tool.version);
   return [
-    h('p', { class: 'crumb' }, link('/tools', {}, 'All tools')),
-    h('div', { class: 'top' }, h('div', {}, h('h1', {}, tool.meta.name), h('p', { class: 'lead' }, about(tool))),
-      h('div', { class: 'actions' }, onOff(tool), h('button', { type: 'button', onclick: () => download(tool) }, 'Save a copy'))),
-    h('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, [['versions', 'Updates', versions.length], ['files', 'Code', Object.keys(work.files).length]].map(([id, name, n]) => h('button', { type: 'button', key: id, 'aria-pressed': String(mode === id), onclick: () => { mode = id; draw(); } }, `${name} (${n})`))),
+    h('p', { class: 'crumb' }, link('/tools', {}, 'Extension tools'), ' / '),
+    heading(tool.meta.name, about(tool), onOff(tool), h('button', { type: 'button', onclick: () => download(tool) }, 'Download')),
+    h('div', { class: 'toolbar' }, tabs('View', [['versions', `Versions (${versions.length})`], ['files', `Code (${Object.keys(work.files).length} files)`]], mode, (id) => { mode = id; draw(); })),
     mode === 'versions' ? h('ol', { class: 'versions', key: 'versions' }, versions.map((v) => h('li', { key: v.version, class: v.version === tool.version ? 'live' : null },
       h('div', { class: 'vline' }, h('b', {}, `Version ${v.version}`), h('div', {}, h('p', {}, v.note || 'No description'), h('p', { class: 'soft', title: full(v.at) }, `${ago(v.at)} by ${v.by}`)),
-        v.version === tool.version ? h('span', { class: 'tag' }, 'Used now') : h('button', { type: 'button', onclick: async () => {
+        v.version === tool.version ? h('span', { class: 'good' }, 'In use') : h('button', { type: 'button', onclick: async () => {
           const back = v.version < tool.version;
           if (await ask(`${back ? 'Go back to' : 'Switch to'} version ${v.version}?`, `Everyone gets it within 5 minutes. Version ${tool.version} stays here, so you can switch again.`, back ? 'Go back' : 'Switch', false)) act(() => api('POST', `/tools/${tool.id}/live`, { version: v.version }), `Everyone gets version ${v.version} now.`, reload);
-        } }, v.version < tool.version ? 'Go back to this version' : 'Use this version')),
+        } }, v.version < tool.version ? 'Restore' : 'Use')),
       v.changed.length > 0 && h('ul', { class: 'changed' }, v.changed.map((c) => h('li', { key: c.file }, h('button', { type: 'button', class: 'text', 'aria-expanded': String(compare?.version === v.version && compare.file === c.file), onclick: () => showChange(v.version, c.file) }, c.file), c.kind !== 'changed' && h('span', { class: 'soft' }, ` ${c.kind}`)))),
       compare?.version === v.version && h('div', { class: 'editor diff', key: compare.file, mount: mounted(() => ({ text: compare.after, before: compare.before, name: compare.name, readOnly: true })) }))))
       : h('div', { class: 'files', key: 'files' },
@@ -144,12 +144,12 @@ function toolPage(tool) {
             file = name;
             naming = false;
             draw();
-          } }, h('input', { name: 'path', required: true, init: file.includes('/') ? file.replace(/[^/]+$/, 'new.js') : 'new.js', 'aria-label': 'Path of the new file', mount: (node) => node.select() }), h('button', {}, 'Add'), h('button', { type: 'button', class: 'quiet', onclick: () => { naming = false; draw(); } }, 'Cancel')) : h('button', { type: 'button', onclick: () => { naming = true; draw(); } }, 'New file'), file !== SETTINGS && file in work.files && h('button', { type: 'button', class: 'quiet danger', onclick: () => { delete work.files[file]; file = SETTINGS; draw(); } }, 'Delete file'))),
+          } }, h('input', { name: 'path', required: true, init: file.includes('/') ? file.replace(/[^/]+$/, 'new.js') : 'new.js', 'aria-label': 'Path of the new file', mount: (node) => node.select() }), h('button', {}, 'Add'), h('button', { type: 'button', class: 'plain', onclick: () => { naming = false; draw(); } }, 'Cancel')) : h('button', { type: 'button', onclick: () => { naming = true; draw(); } }, 'New file'), file !== SETTINGS && file in work.files && h('button', { type: 'button', class: 'plain danger', onclick: () => { delete work.files[file]; file = SETTINGS; draw(); } }, 'Delete file'))),
         h('div', { class: 'code' }, h('div', { class: 'publish' }, dirty()
           ? [h('span', {}, `${plural(changed.length, 'file')} changed`), h('input', { type: 'text', placeholder: 'What did you change?', 'aria-label': 'What did you change?', value: message, maxlength: 300, oninput: (event) => { message = event.target.value; draw(); } }), h('button', { type: 'button', class: 'main', disabled: busy, onclick: publish }, busy ? 'Publishing…' : 'Publish'), h('button', { type: 'button', onclick: async () => { if (await ask('Throw away your changes?', `${plural(changed.length, 'file')} go back to the live version.`, 'Throw away')) { await openFiles(work.id, tool.version); draw(); } } }, 'Discard')]
           : h('span', { class: 'soft' }, file)),
         h('div', { class: 'editor', key: `${work.id}${work.base}${file}`, mount: mounted(() => { const name = file; return { text: work.files[name], name, onsave: () => dirty() && toast('Not published yet. Use the Publish button.'), onchange: (text) => { work.files[name] = text; draw(); } }; }) }))),
-    live && mode === 'versions' && h('button', { type: 'button', class: 'quiet danger', onclick: async () => {
+    live && mode === 'versions' && h('button', { type: 'button', class: 'plain danger', onclick: async () => {
       if (!(await ask(`Delete ${tool.meta.name}?`, 'It disappears from every computer, and all its versions are deleted. This cannot be undone. Download it first if you may need it.', 'Delete'))) return;
       setGuard(null);
       if (await act(() => api('DELETE', `/tools/${tool.id}`), `${tool.meta.name} was deleted.`)) { work = null; go('/tools'); }
@@ -161,10 +161,10 @@ function view() {
   const tool = data.find((t) => t.id === route.parts[0]);
   if (tool) return toolPage(tool);
   return [
-    h('div', { class: 'top' }, h('div', {}, h('h1', {}, 'Extension tools'), h('p', { class: 'lead' }, 'What the Chrome extension adds for your team. You can turn each one on or off for everyone. Computers follow within about 5 minutes, once the Rtelogs page is reloaded.')),
-      h('label', { class: 'button' }, 'Add a tool from a file', h('input', { type: 'file', accept: '.json', class: 'away', onchange: upload }))),
-    h('ul', { class: 'toollist card' }, data.map((t) => h('li', { key: t.id }, icon(t.meta.icon, 26),
-      h('div', {}, h('h2', {}, t.meta.name), h('p', {}, about(t)), h('p', { class: 'soft' }, 'Last updated ', when(Date.parse(t.stamp)), '. ', link(`/tools/${t.id}`, {}, 'Older versions and code'))), onOff(t)))),
+    heading('Extension tools', 'What the Chrome extension runs for the team. A change reaches every computer within about 5 minutes, after Rtelogs is reloaded.', h('label', { class: 'button' }, 'Upload tool', h('input', { type: 'file', accept: '.json', class: 'away', onchange: upload }))),
+    grid({ id: 'tools', rows: data, what: null, columns: [
+      { id: 'name', name: 'Tool', class: 'wide text', cell: (t) => [link(`/tools/${t.id}`, { class: 'name' }, t.meta.name), h('p', { class: 'sub' }, about(t))] }, { id: 'version', name: 'Version', num: true, cell: (t) => String(t.version) },
+      { id: 'at', name: 'Updated', cell: (t) => stamp(Date.parse(t.stamp)) }, { id: 'by', name: 'By', cell: (t) => t.by }, { id: 'on', name: 'Status', cell: onOff }] }),
   ];
 }
 

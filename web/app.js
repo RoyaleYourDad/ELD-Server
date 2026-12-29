@@ -1,23 +1,26 @@
 import './style.css';
 import { h, icon, sync } from './ui.js';
 import { api, app, draw, go, link, refresh, route, setLoader, setRedraw, toast, undo, unsaved } from './store.js';
-import { home } from './pages/home.js';
-import { drivers } from './pages/drivers.js';
+import { overview } from './pages/overview.js';
+import { problems } from './pages/problems.js';
+import { companies, drivers } from './pages/drivers.js';
 import { driver } from './pages/driver.js';
+import { activity } from './pages/activity.js';
 import { team } from './pages/team.js';
 import { copy } from './pages/copy.js';
 import { tools } from './pages/tools.js';
+import { history as changes } from './pages/history.js';
 import { settings } from './pages/settings.js';
 import { signIn } from './pages/signin.js';
+import { closeNav, loadNav, navLive, sidebar } from './nav.js';
 import { palette, openPalette } from './palette.js';
 
-const PAGES = { '': home, drivers, driver, team, copy, tools, settings, fleet: drivers, server: settings }; // the last two: old bookmarks
-export const NAV = [['/', 'Home'], ['/drivers', 'Drivers'], ['/team', 'Team'], ['/copy', 'Copy messages'], ['/tools', 'Extension tools'], ['/settings', 'Settings']];
+const PAGES = { '': overview, problems, drivers, driver, companies, activity, team, copy, tools, history: changes, settings, fleet: drivers, server: settings }; // the last two: old bookmarks
 const root = document.getElementById('app');
 
 // ---- Drawing -------------------------------------------------------------------------
 
-const errorBox = (error) => h('main', { class: 'page' }, h('div', { class: 'empty' }, h('h1', {}, error.status === 404 ? 'Nothing here' : 'This page did not load'), h('p', {}, error.message), h('button', { type: 'button', class: 'main', onclick: () => go(location.pathname) }, 'Try again')));
+const errorBox = (error) => h('main', { class: 'page' }, h('div', { class: 'panel none' }, h('h1', {}, error.status === 404 ? 'Nothing here' : 'This page did not load'), h('p', {}, error.message), h('button', { type: 'button', class: 'main', onclick: () => go(location.pathname) }, 'Try again')));
 
 function question() {
   const q = app.question;
@@ -35,12 +38,9 @@ setRedraw(() => {
   const page = route.page;
   const { toast: message } = app;
   sync(root, !app.signedIn ? [signIn()] : [
-    h('header', { class: 'bar', key: 'bar' }, h('div', { class: 'inner' },
-      link('/', { class: 'brand', 'aria-label': 'ELD Tools, start page' }, h('svg', { viewBox: '0 0 32 20', width: 32, height: 20, 'aria-hidden': 'true' }, h('path', { d: 'M1 16h7V3h8v8h7V3h8' })), h('span', {}, 'ELD Tools')),
-      h('nav', { 'aria-label': 'Pages' }, NAV.map(([href, name]) => link(href, { key: href, 'aria-current': page && (page.nav || '/') === href ? 'page' : null }, name))),
-      h('button', { type: 'button', class: 'find', onclick: openPalette }, icon('search', 16), h('span', {}, 'Search')))),
-    app.offline && h('p', { class: 'offline', key: 'offline', role: 'status' }, 'The connection to the server is lost. Trying again…'),
-    route.error ? errorBox(route.error) : page && route.ready ? h('main', { class: `page ${page.id}`, key: page.id }, page.view()) : h('main', { class: 'page', key: 'loading', 'aria-busy': 'true' }),
+    h('div', { class: 'shell', key: 'shell' }, sidebar(), h('div', { class: 'content' },
+      app.offline && h('p', { class: 'offline', key: 'offline', role: 'status' }, 'The connection to the server is lost. Trying again…'),
+      route.error ? errorBox(route.error) : page && route.ready ? h('main', { class: `page ${page.id} ${page.fill ? 'fill' : ''}`, key: page.id }, page.view()) : h('main', { class: 'page', key: 'loading', 'aria-busy': 'true' }))),
     app.palette && palette(),
     question(),
     h('div', { class: 'toasts', key: 'toasts', role: 'status' }, message && h('div', { class: `toast ${message.bad ? 'bad' : ''}` }, h('span', {}, message.text),
@@ -58,6 +58,7 @@ setLoader(async (moved) => {
     const same = route.page === page;
     Object.assign(route, { page, parts, error: null, ready: same && !page?.fresh?.(parts) });
     window.scrollTo(0, 0);
+    closeNav();
   }
   if (!page) route.error = Object.assign(new Error('There is no page at this address.'), { status: 404 });
   else {
@@ -106,6 +107,7 @@ function listen() {
       build ||= message.build;
       return;
     }
+    navLive(message);
     const { page } = route;
     if (!page || !app.signedIn) return;
     if (page.live?.(message)) return draw();
@@ -125,6 +127,7 @@ export async function start() {
   if (root.textContent && !root.kids_) root.textContent = '';
   if (app.signedIn) {
     listen();
+    loadNav();
     await go(location.pathname);
   } else {
     source?.close();

@@ -80,6 +80,7 @@ export function sync(parent, next, svg = false) {
 // ---- Words and numbers ------------------------------------------------------------
 
 export const plural = (n, word, many = `${word}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? word : many}`;
+export const number = (n) => n.toLocaleString('en-US');
 export function ago(time) {
   if (!time) return 'never';
   const minutes = Math.round((Date.now() - time) / 60000);
@@ -92,6 +93,14 @@ export function ago(time) {
   return days < 14 ? `${days} days ago` : new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 export const clock = (time) => new Date(time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+// For tables: "10:38 AM" today, "Dec 28, 4:05 PM" this year, "Dec 28, 2025" before.
+export function stamp(time) {
+  if (!time) return h('span', { class: 'soft' }, 'Never');
+  const date = new Date(time);
+  const text = time >= startOfToday() ? `Today, ${clock(time)}` : date.getFullYear() === new Date().getFullYear()
+    ? `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clock(time)}` : date.toLocaleDateString('en-US', { dateStyle: 'medium' });
+  return h('time', { datetime: date.toISOString(), title: `${full(time)}, ${ago(time)}` }, text);
+}
 export const full = (time) => new Date(time).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 export const when = (time) => h('time', { datetime: new Date(time).toISOString(), title: full(time) }, ago(time));
 export const startOfToday = () => new Date().setHours(0, 0, 0, 0);
@@ -104,25 +113,22 @@ export function day(time) {
   if (days === 1) return 'Yesterday';
   return new Date(time).toLocaleDateString('en-US', days < 7 ? { weekday: 'long' } : { month: 'long', day: 'numeric' });
 }
-// "A, B, C and 4 more"
-export const listed = (items, most = 4) => (items.length > most + 1 ? [...items.slice(0, most), `${items.length - most} more`] : items)
-  .reduce((out, item, i, all) => [...out, i === 0 ? null : i === all.length - 1 ? ' and ' : ', ', item], []);
 
 // ---- Icons --------------------------------------------------------------------------
 
 const PATHS = {
+  menu: 'M4 7h16M4 12h16M4 17h16',
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8', close: 'M6 6l12 12M18 6 6 18', up: 'm6 14 6-6 6 6', down: 'm6 10 6 6 6-6', back: 'm14.5 5-7 7 7 7',
   map: 'M9 4 3 6.5v13L9 17l6 2.5 6-2.5V4l-6 2.5zM9 4v13M15 6.5v13', clipboard: 'M9 4H6v16h12V4h-3M9 3h6v3H9zM9 11h6M9 15h4',
   pin: 'M12 21s-6.5-6-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 15 12 21 12 21zM12 7.6a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z', check: 'm5 12.5 4.5 4.5L19 7.5', alert: 'M12 6v7.5M12 17.5v.5', wrench: 'M14.5 6.5a4.5 4.5 0 0 1 5.7-1l-3 3 .8 2.3 2.3.8 3-3M14.5 6.5 14 11l-9.5 6.5 3 3L14 11',
 };
 export const icon = (name, size = 18) => h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, h('path', { d: PATHS[name] || PATHS.wrench }));
 
-// Severity by shape as well as colour, like road signs.
 // The two apps the team works in. Their reviews and checks are never mixed.
 export const APPS = { rtelogs: 'Rtelogs', zms: 'ZMS' };
-export const appTag = (source) => h('span', { class: `app ${source}` }, APPS[source]);
 
-export const WORD = { high: 'Serious', medium: 'Medium', low: 'Small' };
+export const WORD = { high: 'Serious', medium: 'Medium', low: 'Minor' };
+export const RANK = { high: 3, medium: 2, low: 1 };
 export const level = (severity) => h('span', { class: `level ${severity}` }, WORD[severity]);
 // The same problem several times is one line: "Engine hours decreased (3)".
 export function kinds(problems) {
@@ -130,5 +136,6 @@ export function kinds(problems) {
   for (const p of problems) found.set(p.title, { severity: p.severity, title: p.title, n: (found.get(p.title)?.n || 0) + 1 });
   return [...found.values()].sort((a, b) => 'high medium low'.indexOf(a.severity) - 'high medium low'.indexOf(b.severity));
 }
+// Marks on the drawn log: severity by shape as well as colour.
 export const sign = (severity, size = 14) => h('svg', { class: `sign ${severity}`, viewBox: '0 0 16 16', width: size, height: size, role: 'img', 'aria-label': WORD[severity] },
   h('path', { d: { high: 'M5 1h6l4 4v6l-4 4H5l-4-4V5z', medium: 'M8 .6 15.4 8 8 15.4.6 8z', low: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z' }[severity] }));

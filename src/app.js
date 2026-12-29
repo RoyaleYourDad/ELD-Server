@@ -203,17 +203,30 @@ function status() {
 }
 
 admin.get('/live', subscribe);
-admin.get('/today', (req, res) => {
-  const since = Number(req.query.since) || Date.now() - 864e5;
-  const team = people.team({ from: since, to: Date.now() + 1000 });
+const everyone = () => all('SELECT id, name, email, zms_email FROM people ORDER BY name COLLATE NOCASE');
+const period = (req) => ({ from: Number(req.query.from) || Date.now() - 864e5, to: Number(req.query.to) || Date.now() + 1000 });
+
+// The numbers and states beside the menu.
+admin.get('/nav', (req, res) => {
+  const { drivers } = checks.summary(0);
+  const { login, zms } = status();
+  ok(res, { drivers: drivers + zms.drivers, companies: get('SELECT COUNT(*) AS n FROM companies WHERE active = 1').n, people: get('SELECT COUNT(*) AS n FROM people').n, problems: get("SELECT COUNT(*) AS n FROM problems WHERE state = 'open'").n, rtelogs: login, zms, queue: checks.queueState() });
+});
+admin.get('/overview', (req, res) => {
+  const { from, to } = period(req);
+  const team = people.team({ from, to });
   ok(res, {
-    ...checks.board(), summary: checks.summary(since), feed: checks.feed(Date.now() - 14 * 864e5, 400), queue: checks.queueState(), signIn: portal.hasSignIn(), status: status(),
-    people: all('SELECT id, name, email, zms_email FROM people ORDER BY name COLLATE NOCASE'), neverSeen: team.filter((p) => !p.lastSeen).length,
-    active: team.filter((p) => p.slots.length || p.drivers).map(({ id: person, name, apps, drivers, checks: checked, lastSeen }) => ({ id: person, name, apps, drivers, checks: checked, lastSeen })),
+    apps: checks.byApp(from), summary: checks.summary(from), status: status(), signIn: portal.hasSignIn(), queue: checks.queueState(), feed: checks.feed(Date.now() - 14 * 864e5, 12),
+    drivers: checks.board().drivers.slice(0, 8).map(({ duty, ...d }) => d),
+    active: team.filter((p) => p.slots.length || p.drivers || p.checks).map(({ id: person, name, apps, lastSeen }) => ({ id: person, name, apps, lastSeen })),
+    neverSeen: team.filter((p) => !p.lastSeen).length, noZms: team.filter((p) => !p.zmsEmail).length, team: team.length,
   });
 });
+admin.get('/activity', (req, res) => { const { from, to } = period(req); ok(res, { feed: checks.feed(from, 5000, to) }); });
+admin.get('/problems', (req, res) => ok(res, { problems: checks.problemList(String(req.query.state || 'open')), summary: checks.summary(0), signIn: portal.hasSignIn(), queue: checks.queueState(), people: everyone() }));
+admin.post('/problems', body('256kb'), (req, res) => { checks.changeProblems(req.body?.ids, req.body || {}, WHO); ok(res); });
 admin.get('/fleet', (req, res) => ok(res, { ...checks.fleet(), signIn: portal.hasSignIn(), queue: checks.queueState() }));
-admin.get('/drivers/:uid', (req, res) => ok(res, { driver: checks.driverPage(req.params.uid), signIn: portal.hasSignIn(), people: all('SELECT id, name, email, zms_email FROM people ORDER BY name COLLATE NOCASE') }));
+admin.get('/drivers/:uid', (req, res) => ok(res, { driver: checks.driverPage(req.params.uid), signIn: portal.hasSignIn(), people: everyone() }));
 admin.post('/drivers/:uid/notes', body('16kb'), (req, res) => ok(res, { id: checks.addNote(req.params.uid, req.body?.body, WHO) }));
 admin.put('/drivers/:uid/assign', body('4kb'), (req, res) => { checks.assignDriver(req.params.uid, req.body?.personId ?? null); ok(res); });
 admin.delete('/notes/:id', (req, res) => { checks.removeNote(id(req), WHO); ok(res); });
@@ -228,8 +241,7 @@ admin.post('/checks', body('256kb'), (req, res) => {
 admin.delete('/checks', (req, res) => { checks.stopChecks(); ok(res); });
 
 admin.get('/team', (req, res) => {
-  const from = Number(req.query.from) || Date.now() - 864e5;
-  ok(res, { zms: checks.zmsState(), people: people.team({ from, to: Number(req.query.to) || Date.now() }), portalAccount: meta('portalAccount') });
+  ok(res, { zms: checks.zmsState(), people: people.team(period(req)), portalAccount: meta('portalAccount') });
 });
 admin.get('/people/:id/work', (req, res) => ok(res, { work: people.personDays(id(req), Date.now() - 14 * 864e5) }));
 admin.post('/people', body('256kb'), (req, res) => (Array.isArray(req.body?.rows) ? ok(res, people.addMany(req.body.rows, WHO)) : ok(res, { id: people.addPerson(req.body || {}, WHO) })));

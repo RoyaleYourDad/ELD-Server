@@ -27,10 +27,10 @@ function grouped() {
 }
 
 const view = () => [
-  heading('Change history', 'Changes made in this console. Changes to the team, copy messages and notes can be undone.'),
+  heading('Change history', 'Changes made in this console, and notes added or removed by the team. Changes to the team, copy messages and notes can be undone.'),
   h('div', { class: 'toolbar' }, searchBox('Search the history', search, find)),
-  h('div', { class: 'gridbox' }, h('div', { class: 'scroll' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Time', 'Change', 'Item', 'Details', ''].map((name, i) => h('th', { key: i, scope: 'col' }, name)))),
-    h('tbody', {}, grouped().map((l) => h('tr', { key: l.id, class: l.undone_at ? 'undone' : null }, h('td', {}, stamp(l.at)), h('td', {}, l.what, l.times > 1 && ` (${l.times} times)`), h('td', {}, pretty(l.target)), h('td', { class: 'wide soft' }, l.detail !== 'From the old server' && l.detail),
+  h('div', { class: 'gridbox' }, h('div', { class: 'scroll' }, h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, ['Time', 'Person', 'Change', 'Item', 'Details', ''].map((name, i) => h('th', { key: i, scope: 'col' }, name)))),
+    h('tbody', {}, grouped().map((l) => h('tr', { key: l.id, class: l.undone_at ? 'undone' : null }, h('td', {}, stamp(l.at)), h('td', {}, l.who), h('td', {}, l.what, l.times > 1 && ` (${l.times} times)`), h('td', {}, pretty(l.target)), h('td', { class: 'wide soft' }, l.detail !== 'From the old server' && l.detail),
       h('td', { class: 'do' }, l.undone_at ? h('span', { class: 'soft' }, 'Undone') : l.can_undo ? h('button', { type: 'button', onclick: async () => { if (await ask('Undo this change?', `${l.what} ${l.target}. Later changes stay as they are.`, 'Undo', false)) undo(l.id); } }, 'Undo') : null))))), !log.length && h('p', { class: 'none' }, search ? 'Nothing matches.' : 'Nothing has been changed yet.')),
   more && h('div', { class: 'pager' }, h('span', {}), h('div', {}, h('button', { type: 'button', onclick: async () => { await load(null, log.at(-1).id); draw(); } }, 'Show older')))),
 ];

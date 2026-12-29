@@ -410,4 +410,19 @@ test('people remove only the notes they wrote', async () => {
   const after = await good('DELETE', `/api/work/notes/${id}`, null, headers);
   assert.deepEqual([after.notes.some((n) => n.id === id), after.notes.some((n) => n.id === theirs)], [false, true]);
   assert.equal((await call('DELETE', `/api/work/notes/${id}`, null, headers)).status, 404);
+
+  // Both are in the history, with the text and who did it, newest first.
+  const lines = async () => (await good('GET', '/api/admin/log?search=mine%20to%20remove')).log;
+  let log = await lines();
+  assert.deepEqual(log.map((l) => l.what), ['Removed a note on', 'Added a note on']);
+  assert.ok(log.every((l) => l.detail === '"mine to remove"' && l.who === mine.name && l.target));
+  // The admin removes someone else's note, and undo brings it back.
+  const again = await good('POST', `/api/work/drivers/${uid}/notes`, { body: 'second' }, headers);
+  const second = again.notes.find((n) => n.body === 'second').id;
+  assert.ok(second > id, 'an ID is never used twice');
+  await good('DELETE', `/api/admin/notes/${second}`);
+  [log] = (await good('GET', '/api/admin/log?search=second')).log;
+  assert.equal(log.detail, `"second", written by ${mine.name}`);
+  await good('POST', `/api/admin/log/${log.id}/undo`);
+  assert.ok((await good('GET', `/api/work/drivers/${uid}`, null, headers)).notes.some((n) => n.body === 'second'));
 });

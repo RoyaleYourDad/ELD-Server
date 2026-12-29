@@ -54,6 +54,9 @@ export function undo(id, who) {
         if (!before) {
           run(`DELETE FROM ${table} WHERE id = ?`, rowId);
         } else if (!after) {
+          // An old note may share its ID with a newer one: it comes back under a new ID.
+          const taken = table === 'notes' && get('SELECT 1 FROM notes WHERE id = ?', rowId);
+          if (taken) delete before.id;
           const columns = Object.keys(before);
           run(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`, ...Object.values(before));
         } else {
@@ -79,6 +82,6 @@ export function undo(id, who) {
 export function recentLog({ before = null, search = '' } = {}) {
   const like = `%${search}%`;
   return all(`SELECT id, at, who, what, target, detail, undo IS NOT NULL AS can_undo, undone_at FROM log
-    WHERE id < ? AND (? = '' OR what LIKE ? OR target LIKE ? OR who LIKE ? OR detail LIKE ?) ORDER BY id DESC LIMIT 60`,
-  before || Number.MAX_SAFE_INTEGER, search, like, like, like, like);
+    WHERE (? IS NULL OR (at, id) < (SELECT at, id FROM log WHERE id = ?)) AND (? = '' OR what LIKE ? OR target LIKE ? OR who LIKE ? OR detail LIKE ?) ORDER BY at DESC, id DESC LIMIT 60`,
+  before || null, before || null, search, like, like, like, like);
 }

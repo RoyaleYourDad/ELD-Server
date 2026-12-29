@@ -83,6 +83,22 @@ const MIGRATIONS = [
   ALTER TABLE people ADD COLUMN in_office INTEGER;
   CREATE TABLE office_skipped (internal_id TEXT PRIMARY KEY, name TEXT NOT NULL) WITHOUT ROWID;
   `,
+  // Notes never reuse an ID, so undo cannot hit a newer note. The log gets the text
+  // of notes removed before it was recorded, and a line for when each was added.
+  `
+  CREATE TABLE notes_new (id INTEGER PRIMARY KEY AUTOINCREMENT, driver_uid TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL, body TEXT NOT NULL);
+  INSERT INTO notes_new SELECT id, driver_uid, at, by, body FROM notes;
+  DROP TABLE notes;
+  ALTER TABLE notes_new RENAME TO notes;
+  CREATE INDEX notes_driver ON notes(driver_uid);
+  INSERT INTO sqlite_sequence (name, seq) SELECT 'notes', 1000 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'notes');
+  UPDATE sqlite_sequence SET seq = MAX(seq, 1000) WHERE name = 'notes';
+  INSERT INTO log (at, who, what, target, detail) SELECT json_extract(undo, '$.rows[0].before.at'), json_extract(undo, '$.rows[0].before.by'), 'Added a note on', target, '"' || json_extract(undo, '$.rows[0].before.body') || '"'
+    FROM log WHERE what = 'Removed a note on' AND json_extract(undo, '$.rows[0].before.body') IS NOT NULL;
+  INSERT INTO log (at, who, what, target, detail) SELECT n.at, n.by, 'Added a note on', COALESCE(NULLIF(TRIM(d.first_name || ' ' || d.last_name), ''), n.driver_uid), '"' || n.body || '"'
+    FROM notes n LEFT JOIN drivers d ON d.uid = n.driver_uid;
+  UPDATE log SET detail = '"' || json_extract(undo, '$.rows[0].before.body') || '"' WHERE what = 'Removed a note on' AND detail = '' AND json_extract(undo, '$.rows[0].before.body') IS NOT NULL;
+  `,
 ];
 
 const statements = new Map();

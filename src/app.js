@@ -163,6 +163,7 @@ app.get('/api/work/drivers/:uid', byPerson, (req, res) => res.json(checks.driver
 app.post('/api/work/drivers/:uid/notes', byPerson, body('16kb'), (req, res) => {
   const { email } = staff(req);
   checks.addNote(req.params.uid, req.body?.body, people.findByAnyEmail(email)?.name || email);
+  takeUndo(); // the admin page must not offer to undo this
   res.json(checks.driverForTool(req.params.uid, email));
 });
 app.delete('/api/work/notes/:id', byPerson, (req, res) => {
@@ -170,6 +171,7 @@ app.delete('/api/work/notes/:id', byPerson, (req, res) => {
   const name = people.findByAnyEmail(email)?.name || email;
   const row = get('SELECT driver_uid FROM notes WHERE id = ?', id(req));
   checks.removeNote(id(req), name, name);
+  takeUndo();
   res.json(checks.driverForTool(row.driver_uid, email));
 });
 app.patch('/api/work/problems/:id', byPerson, body('4kb'), (req, res) => {

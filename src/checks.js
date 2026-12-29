@@ -239,8 +239,9 @@ export function driverPage(uid) {
 export function addNote(uid, body, by) {
   const clean = String(body ?? '').trim().slice(0, 2000);
   need(clean, 'Write something first.');
-  need(get('SELECT 1 FROM drivers WHERE uid = ?', uid), 'This driver is not on the server.', 404);
-  const { lastInsertRowid } = run('INSERT INTO notes (driver_uid, at, by, body) VALUES (?, ?, ?, ?)', uid, Date.now(), by, clean);
+  const d = get('SELECT * FROM drivers WHERE uid = ?', uid);
+  need(d, 'This driver is not on the server.', 404);
+  const { lastInsertRowid } = undoable('notes', by, 'Added a note on', nameOf(d), () => run('INSERT INTO notes (driver_uid, at, by, body) VALUES (?, ?, ?, ?)', uid, Date.now(), by, clean), `"${clean}"`);
   tell('board', { driver: uid });
   return Number(lastInsertRowid);
 }
@@ -249,7 +250,7 @@ export function removeNote(id, who, onlyBy = null) {
   if (!row) throw new Oops(404, 'This note was already removed.');
   if (onlyBy !== null && row.by !== onlyBy) throw new Oops(403, 'Only the person who wrote a note can remove it.');
   const d = get('SELECT * FROM drivers WHERE uid = ?', row.driver_uid);
-  undoable('notes', who, 'Removed a note on', d ? nameOf(d) : row.driver_uid, () => run('DELETE FROM notes WHERE id = ?', id));
+  undoable('notes', who, 'Removed a note on', d ? nameOf(d) : row.driver_uid, () => run('DELETE FROM notes WHERE id = ?', id), `"${row.body}"${row.by === who ? '' : `, written by ${row.by}`}`);
   tell('board', { driver: row.driver_uid });
 }
 

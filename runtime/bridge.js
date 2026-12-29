@@ -284,7 +284,10 @@
   }
   try {
     var ro = new ResizeObserver(reportHeight);
-    if (document.body) ro.observe(document.body);
+    // This script runs before the body exists.
+    var watch = function () { ro.observe(document.body); reportHeight(); };
+    if (document.body) watch();
+    else document.addEventListener('DOMContentLoaded', watch);
     window.addEventListener('load', reportHeight);
     setTimeout(reportHeight, 100);
     setTimeout(reportHeight, 400);

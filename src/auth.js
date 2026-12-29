@@ -37,10 +37,13 @@ async function savePassword(password) {
 const cookieOf = (req) => /(?:^|;\s*)admin_token=([0-9a-f]{64})/.exec(req.headers.cookie || '')?.[1];
 const tokenOf = (req) => cookieOf(req) || req.get('x-admin-token') || '';
 
+// Only the browser and the system, not other programs that add their name to it.
+const browserOf = (agent = '') => (agent.match(/\([^)]*\)|\b(?:Mozilla|Chrome|Edg|OPR|Firefox|Safari)\/[\d.]+/g) || []).join(' ').slice(0, 300);
+
 function openSession(req, res) {
   const token = crypto.randomBytes(32).toString('hex');
   const now = Date.now();
-  run('INSERT INTO admin_sessions VALUES (?, ?, ?, ?, ?)', sha(token), now, now, req.ip || '', (req.get('user-agent') || '').slice(0, 300));
+  run('INSERT INTO admin_sessions VALUES (?, ?, ?, ?, ?)', sha(token), now, now, req.ip || '', browserOf(req.get('user-agent')));
   const secure = req.secure || settings.tlsCert ? '; Secure' : '';
   res.setHeader('set-cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${MAX_AGE_MS / 1000}${secure}`);
   return token;

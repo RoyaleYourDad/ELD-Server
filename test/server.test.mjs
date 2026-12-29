@@ -79,6 +79,14 @@ test('first run: password, sign-in, sign-out', async () => {
   assert.equal((await call('GET', '/api/admin/overview', undefined, { cookie: `admin_token=${'0'.repeat(64)}` })).status, 401);
 });
 
+test('a signed-in browser is saved without the names of other programs', async () => {
+  const agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) SomeApp/2.1 Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0';
+  const { token } = (await call('POST', '/api/admin/extension-token', { password: 'a long test password' }, { cookie: '', 'user-agent': agent })).json;
+  const { sessions } = (await call('GET', '/api/admin/server', undefined, { cookie: '', 'x-admin-token': token })).json;
+  assert.equal(sessions.find((s) => s.current).agent, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0');
+  await call('POST', '/api/admin/logout', undefined, { cookie: '', 'x-admin-token': token });
+});
+
 test('five wrong passwords lock that address for a while', async () => {
   for (let i = 0; i < 5; i += 1) assert.equal((await call('POST', '/api/admin/login', { password: 'wrong wrong wrong' })).status, 401);
   const locked = await call('POST', '/api/admin/login', { password: 'a long test password' });

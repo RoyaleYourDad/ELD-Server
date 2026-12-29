@@ -68,6 +68,7 @@ export const ask = (title, text, yes, danger = true) => new Promise((resolve) =>
 export const route = { page: null, parts: [] };
 let guard = null; // asks before leaving unsaved work
 export const setGuard = (fn) => { guard = fn; };
+export const unsaved = () => Boolean(guard?.());
 let loadPage = async () => {};
 export const setLoader = (fn) => { loadPage = fn; };
 export const refresh = () => loadPage(false);

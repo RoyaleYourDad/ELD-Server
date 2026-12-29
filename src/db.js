@@ -68,6 +68,14 @@ const MIGRATIONS = [
   CREATE TABLE log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', undo TEXT, undone_at INTEGER);
   CREATE INDEX log_at ON log(at);
   `,
+  // Rtelogs and ZMS are two apps: what someone did in each is counted on its own.
+  `
+  ALTER TABLE work ADD COLUMN source TEXT NOT NULL DEFAULT 'rtelogs';
+  CREATE TABLE pulse_by_app (email TEXT NOT NULL, source TEXT NOT NULL, slot INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, source, slot)) WITHOUT ROWID;
+  INSERT INTO pulse_by_app SELECT email, 'rtelogs', slot, n FROM pulse;
+  DROP TABLE pulse;
+  ALTER TABLE pulse_by_app RENAME TO pulse;
+  `,
 ];
 
 const statements = new Map();

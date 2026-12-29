@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { all, get, run, tx } from './db.js';
 import { Oops, need } from './errors.js';
 import { tell } from './live.js';
-import { pulse } from './people.js';
+import { addWork, pulse } from './people.js';
 
 const KEEP_DAYS = 9;
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -35,7 +35,18 @@ function check(marks) {
   }
 }
 
-const driverId = (key) => key.replace(/^zms:/, '');
+// Rtelogs keys are the driver's id. ZMS keys are "zms:<company>:<driver>".
+function driverOf(key) {
+  const [, company, id] = /^zms:(?:([^:]*):)?(.+)$/.exec(key) || [];
+  return id ? { uid: id, company: company && company !== '?' ? company : null } : { uid: key, company: null };
+}
+// There is no ZMS driver list, so a ZMS driver is added when someone works on them.
+export function knowZmsDriver({ uid, company = null, first = '', last = '' }) {
+  run(`INSERT INTO drivers (uid, company_uid, source, first_name, last_name, active, first_seen) VALUES (?, ?, 'zms', ?, ?, 1, ?)
+    ON CONFLICT (uid) DO UPDATE SET company_uid = COALESCE(excluded.company_uid, company_uid), first_name = COALESCE(NULLIF(excluded.first_name, ''), first_name),
+    last_name = COALESCE(NULLIF(excluded.last_name, ''), last_name) WHERE source = 'zms'`, uid, company, first, last, Date.now());
+}
+const word = (value) => String(value ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 100);
 const stateOf = (mark) => (typeof mark === 'string' ? mark : mark.s);
 
 function* items(marks) {
@@ -44,7 +55,7 @@ function* items(marks) {
   }
 }
 
-export function saveMarks(owner, source, { marks, baseRevision }) {
+export function saveMarks(owner, source, { marks, baseRevision, names }) {
   need(marks !== undefined && marks !== null, 'marks is required.');
   check(marks);
   const row = read(owner, source);
@@ -67,11 +78,17 @@ export function saveMarks(owner, source, { marks, baseRevision }) {
   tx(() => {
     run('INSERT INTO marks VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET revision = excluded.revision, updated_at = excluded.updated_at, doc = excluded.doc', owner, source, revision + 1, updatedAt, JSON.stringify(marks));
     let total = 0;
+    if (source === 'zms') {
+      for (const key of new Set([...added.keys(), ...Object.keys(isObject(names) ? names : {}).filter((name) => Object.hasOwn(marks, name))])) {
+        const [first, last] = Array.isArray(names?.[key]) ? names[key].map(word) : [];
+        knowZmsDriver({ ...driverOf(key), first: first || '', last: last || '' });
+      }
+    }
     for (const [driver, [n, alarms]] of added) {
-      run("INSERT INTO work VALUES (?, ?, ?, 'mark', ?, ?)", Date.now(), owner, driverId(driver), n, alarms);
+      addWork({ email: owner, driver: driverOf(driver).uid, kind: 'mark', n, alarms, source });
       total += n;
     }
-    pulse(owner, total);
+    pulse(owner, source, total);
   });
   if (added.size) tell('board', { feed: true });
   return { ok: true, revision: revision + 1, updatedAt };
@@ -93,7 +110,7 @@ export function dropOldMarks() {
 }
 
 // Work history from marks that were saved before this server kept one.
-export function workFromMarks(owner, marks) {
+export function workFromMarks(owner, source, marks) {
   const groups = new Map();
   for (const [driver, , mark] of items(marks)) {
     if (!Number.isFinite(mark?.ms)) continue;
@@ -105,7 +122,8 @@ export function workFromMarks(owner, marks) {
     groups.set(key, group);
   }
   for (const { driver, at, n, alarms } of groups.values()) {
-    run("INSERT INTO work VALUES (?, ?, ?, 'mark', ?, ?)", at, owner, driverId(driver), n, alarms);
-    pulse(owner, n, at);
+    if (source === 'zms') knowZmsDriver(driverOf(driver));
+    addWork({ at, email: owner, driver: driverOf(driver).uid, kind: 'mark', n, alarms, source });
+    pulse(owner, source, n, at);
   }
 }

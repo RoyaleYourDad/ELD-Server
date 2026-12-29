@@ -1,6 +1,6 @@
 import './style.css';
 import { h, icon, sync } from './ui.js';
-import { api, app, draw, go, link, refresh, route, setLoader, setRedraw, toast, undo } from './store.js';
+import { api, app, draw, go, link, refresh, route, setLoader, setRedraw, toast, undo, unsaved } from './store.js';
 import { home } from './pages/home.js';
 import { drivers } from './pages/drivers.js';
 import { driver } from './pages/driver.js';
@@ -78,6 +78,7 @@ setLoader(async (moved) => {
 // ---- Live updates ------------------------------------------------------------------------
 
 let source = null;
+let build = null; // the server this page was loaded from
 let later = null;
 function listen() {
   if (source) return;
@@ -100,6 +101,11 @@ function listen() {
   };
   source.onmessage = (event) => {
     const message = JSON.parse(event.data);
+    if (message.topic === 'hello') {
+      if (build && build !== message.build && !unsaved()) location.reload();
+      build ||= message.build;
+      return;
+    }
     const { page } = route;
     if (!page || !app.signedIn) return;
     if (page.live?.(message)) return draw();

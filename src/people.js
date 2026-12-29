@@ -90,30 +90,41 @@ export const findByAnyEmail = (email) => findByEmail(email) || findByEmail(email
 // ---- Who is working ---------------------------------------------------------
 
 export const SLOT_MS = 600000;
-export function pulse(email, n = 0, at = Date.now()) {
-  run('INSERT INTO pulse VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n', email, Math.floor(at / SLOT_MS), n);
+export const APPS = ['rtelogs', 'zms'];
+export function pulse(email, source, n = 0, at = Date.now()) {
+  run('INSERT INTO pulse VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n', email, source, Math.floor(at / SLOT_MS), n);
 }
+export function addWork({ at = Date.now(), email, driver, kind, n = 1, alarms = 0, source }) {
+  run('INSERT INTO work (at, email, driver_uid, kind, n, alarms, source) VALUES (?, ?, ?, ?, ?, ?, ?)', at, email || '', driver, kind, n, alarms, source);
+}
+const keyOf = (email, source) => `${source}|${email}`;
 
 export function team({ from, to }) {
   const people = all('SELECT * FROM people ORDER BY name COLLATE NOCASE');
   const sessions = new Map(all('SELECT email, host, updated_at, expired_at FROM portal_sessions').map((s) => [s.email, s]));
   const slots = new Map();
-  for (const row of all('SELECT email, slot, n FROM pulse WHERE slot >= ? AND slot < ? ORDER BY slot', Math.floor(from / SLOT_MS), Math.ceil(to / SLOT_MS))) {
-    if (!slots.has(row.email)) slots.set(row.email, []);
-    slots.get(row.email).push([row.slot * SLOT_MS, row.n]);
+  for (const row of all('SELECT email, source, slot, n FROM pulse WHERE slot >= ? AND slot < ? ORDER BY slot', Math.floor(from / SLOT_MS), Math.ceil(to / SLOT_MS))) {
+    const key = keyOf(row.email, row.source);
+    if (!slots.has(key)) slots.set(key, []);
+    slots.get(key).push([row.slot * SLOT_MS, row.n]);
   }
-  const work = new Map(all(`SELECT email, COUNT(DISTINCT driver_uid) AS drivers, SUM(CASE WHEN kind = 'mark' THEN n ELSE 0 END) AS marks, SUM(kind = 'check') AS checks
-    FROM work WHERE at >= ? AND at < ? GROUP BY email`, from, to).map((row) => [row.email, row]));
-  const lastSeen = new Map(all('SELECT email, MAX(slot) AS slot FROM pulse GROUP BY email').map((row) => [row.email, (row.slot + 1) * SLOT_MS]));
+  const work = new Map(all(`SELECT email, source, COUNT(DISTINCT driver_uid) AS drivers, SUM(CASE WHEN kind = 'mark' THEN n ELSE 0 END) AS marks, SUM(kind = 'check') AS checks
+    FROM work WHERE at >= ? AND at < ? GROUP BY email, source`, from, to).map((row) => [keyOf(row.email, row.source), row]));
+  const lastSeen = new Map(all('SELECT email, source, MAX(slot) AS slot FROM pulse GROUP BY email, source').map((row) => [keyOf(row.email, row.source), (row.slot + 1) * SLOT_MS]));
   const taken = new Map(all("SELECT taken_by, COUNT(*) AS n FROM problems WHERE state = 'open' AND taken_by IS NOT NULL GROUP BY taken_by").map((row) => [row.taken_by, row.n]));
   return people.map((p) => {
-    const emails = [...new Set([p.email, p.zms_email].filter(Boolean))];
-    const sum = (field) => emails.reduce((total, email) => total + (work.get(email)?.[field] || 0), 0);
+    const keys = { rtelogs: keyOf(p.email, 'rtelogs'), zms: keyOf(p.zms_email, 'zms') };
+    const seen = (key) => (lastSeen.has(key) ? Math.min(Date.now(), lastSeen.get(key)) : null);
+    const apps = Object.fromEntries(APPS.map((app) => {
+      const { drivers = 0, marks = 0, checks = 0 } = work.get(keys[app]) || {};
+      return [app, { drivers, marks, checks, lastSeen: seen(keys[app]) }];
+    }));
+    const sum = (field) => APPS.reduce((total, app) => total + apps[app][field], 0);
     const session = sessions.get(p.email);
     return {
       id: p.id, name: p.name, operatorId: p.operator_id, internalId: p.internal_id, email: p.email, zmsEmail: p.zms_email,
-      slots: emails.flatMap((email) => slots.get(email) || []).sort((a, b) => a[0] - b[0]),
-      lastSeen: Math.min(Date.now(), Math.max(0, ...emails.map((email) => lastSeen.get(email) || 0))) || null,
+      apps, slots: APPS.flatMap((app) => slots.get(keys[app]) || []).sort((a, b) => a[0] - b[0]),
+      lastSeen: Math.max(apps.rtelogs.lastSeen, apps.zms.lastSeen) || null,
       drivers: sum('drivers'), marks: sum('marks'), checks: sum('checks'), taken: taken.get(p.id) || 0,
       portal: session ? { at: session.updated_at, host: session.host, expired: Boolean(session.expired_at) } : null,
     };
@@ -123,7 +134,7 @@ export function team({ from, to }) {
 export function personDays(id, from) {
   const p = get('SELECT * FROM people WHERE id = ?', id);
   if (!p) throw new Oops(404, 'This person was removed.');
-  return all(`SELECT w.at, w.kind, w.n, w.alarms, w.driver_uid AS driverUid, d.first_name || ' ' || d.last_name AS driver, c.name AS company
+  return all(`SELECT w.at, w.kind, w.n, w.alarms, w.source, w.driver_uid AS driverUid, TRIM(d.first_name || ' ' || d.last_name) AS driver, c.name AS company
     FROM work w LEFT JOIN drivers d ON d.uid = w.driver_uid LEFT JOIN companies c ON c.uid = d.company_uid
-    WHERE w.email IN (?, ?) AND w.at >= ? ORDER BY w.at DESC LIMIT 2000`, p.email || '', p.zms_email || '', from);
+    WHERE ((w.source = 'rtelogs' AND w.email = ?) OR (w.source = 'zms' AND w.email = ?)) AND w.at >= ? ORDER BY w.at DESC LIMIT 2000`, p.email || '', p.zms_email || '', from);
 }

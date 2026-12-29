@@ -118,6 +118,10 @@ const PATHS = {
 export const icon = (name, size = 18) => h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, h('path', { d: PATHS[name] || PATHS.wrench }));
 
 // Severity by shape as well as colour, like road signs.
+// The two apps the team works in. Their reviews and checks are never mixed.
+export const APPS = { rtelogs: 'Rtelogs', zms: 'ZMS' };
+export const appTag = (source) => h('span', { class: `app ${source}` }, APPS[source]);
+
 export const WORD = { high: 'Serious', medium: 'Medium', low: 'Small' };
 export const level = (severity) => h('span', { class: `level ${severity}` }, WORD[severity]);
 // The same problem several times is one line: "Engine hours decreased (3)".

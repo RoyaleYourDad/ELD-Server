@@ -122,6 +122,18 @@ progress::-webkit-progress-value { background: var(--go); }
 .bullets { padding-left: 20px; list-style: disc; }
 .bullets li + li { margin-top: 4px; }
 
+/* Which app: always the name, the colour only helps */
+.app { display: inline-block; padding: 0 8px; border-radius: 4px; font: 600 13px/21px var(--body); white-space: nowrap; }
+.app.rtelogs { background: light-dark(#d5ebe2, #17402f); color: light-dark(#00533a, #8be6c2); }
+.app.zms { background: light-dark(#dde3fb, #283364); color: light-dark(#27357f, #bcc8ff); }
+.appstate { margin-top: 10px; }
+.appstate li { padding: 3px 0; }
+.appstate .app { min-width: 72px; margin-right: 10px; text-align: center; }
+.list .apps th { padding-bottom: 0; }
+.list .apps + tr th { padding-top: 6px; }
+.list.team .first { border-left: 1px solid var(--rule); }
+.never .bullets { columns: auto; }
+
 /* Home */
 .two { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
 .stack { display: grid; gap: 20px; }
@@ -158,7 +170,7 @@ progress::-webkit-progress-value { background: var(--go); }
 .filters { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 16px; align-items: center; }
 .filters input { width: 360px; }
 .more { margin-top: 16px; }
-.drivers .queue + .filters { margin-top: 0; }
+.drivers .tabs { margin-bottom: 14px; }
 
 /* One driver */
 .driver > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px 24px; }
@@ -220,7 +232,7 @@ svg path { vector-effect: non-scaling-stroke; }
 .person > section { padding: 24px; background: var(--sheet); border-radius: 6px; }
 .person .fields { grid-template-columns: 1fr; margin: 14px 0 20px; }
 .dayblock { margin-top: 18px; }
-.dayblock li { display: grid; grid-template-columns: 86px minmax(140px, 240px) 1fr; gap: 12px; padding: 5px 0; }
+.dayblock li { display: grid; grid-template-columns: 86px 72px minmax(140px, 240px) 1fr; gap: 12px; padding: 5px 0; }
 .check { display: flex; align-items: center; gap: 10px; }
 
 /* Copy messages */
@@ -365,8 +377,9 @@ dialog::backdrop { background: rgb(5 20 15 / .55); }
   .day { grid-template-columns: 78px minmax(0, 1fr) 40px; }
   .daylabel { font-size: 13px; }
   .hours li:nth-child(even) { display: none; }
-  .history li, .dayblock li { grid-template-columns: 90px 1fr; }
-  .history li span:last-child, .dayblock li span:last-child { grid-column: 2; }
+  .history li { grid-template-columns: 90px 1fr; }
+  .dayblock li { grid-template-columns: 76px 72px 1fr; }
+  .history li span:last-child, .dayblock li span:last-child { grid-column: 2 / -1; }
   .changes li { grid-template-columns: 1fr auto; }
   .changes time { grid-column: 1 / -1; }
   .control { justify-content: start; }

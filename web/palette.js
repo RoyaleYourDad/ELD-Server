@@ -18,7 +18,7 @@ export async function openPalette() {
   list = [
     ...PAGES.map(([name, href]) => ({ name, href, kind: 'Page' })),
     ...(team?.people || []).map((p) => ({ name: p.name, more: [p.operatorId, p.email].filter(Boolean).join(' '), href: `/team/${p.id}`, kind: 'Team' })),
-    ...(fleet?.drivers || []).map((d) => ({ name: d.name, more: [companies.get(d.company), d.publicId, d.username].filter(Boolean).join(' · '), href: `/driver/${encodeURIComponent(d.uid)}`, kind: 'Driver' })),
+    ...(fleet?.drivers || []).map((d) => ({ name: d.name, more: [d.source === 'zms' ? 'ZMS' : companies.get(d.company), d.publicId || (d.source === 'zms' && d.uid), d.username].filter(Boolean).join(' · '), href: `/driver/${encodeURIComponent(d.uid)}`, kind: 'Driver' })),
     ...(fleet?.companies || []).map((c) => ({ name: c.name, more: c.usdot ? `USDOT ${c.usdot}` : '', href: `/drivers/${encodeURIComponent(c.uid)}`, kind: 'Company' })),
     ...(copy?.templates || []).map((t) => ({ name: t.name, href: `/copy/${encodeURIComponent(t.id)}`, kind: 'Copy message' })),
     ...(tools?.tools || []).map((t) => ({ name: t.meta.name, more: t.meta.tagline, href: `/tools/${t.id}`, kind: 'Tool' })),

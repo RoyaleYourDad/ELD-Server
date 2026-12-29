@@ -125,7 +125,7 @@ app.post('/api/registry/handoff', limit(30, byIp), body('64kb'), async (req, res
   const now = Date.now();
   const saved = portal.session(email);
   const same = saved && saved.token === token && !saved.expired_at;
-  people.pulse(email);
+  people.pulse(email, 'rtelogs');
   if (same && now - saved.updated_at < REUSE_MS) return res.json({ ok: true, deduped: true });
   const recheck = !same || now - saved.checked_at > RECHECK_MS;
   if (recheck && !settings.handoffTrust && !(await portal.tokenWorks(token))) throw new Oops(400, 'token rejected');
@@ -198,7 +198,7 @@ function status() {
   return {
     login: used ? { name: used.name || used.email, at: used.updated_at } : null, list: meta('list'), build: portal.progress,
     listError: get('SELECT error FROM list_builds ORDER BY at DESC LIMIT 1')?.error || null,
-    tools: tools.toolList().map((t) => ({ id: t.id, name: t.meta.name, paused: t.paused })), autoCheck: checks.autoCheck(), backupAt: backups()[0]?.at || null,
+    tools: tools.toolList().map((t) => ({ id: t.id, name: t.meta.name, paused: t.paused })), autoCheck: checks.autoCheck(), zms: checks.zmsState(), backupAt: backups()[0]?.at || null,
   };
 }
 
@@ -209,7 +209,7 @@ admin.get('/today', (req, res) => {
   ok(res, {
     ...checks.board(), summary: checks.summary(since), feed: checks.feed(Date.now() - 14 * 864e5, 400), queue: checks.queueState(), signIn: portal.hasSignIn(), status: status(),
     people: all('SELECT id, name, email, zms_email FROM people ORDER BY name COLLATE NOCASE'), neverSeen: team.filter((p) => !p.lastSeen).length,
-    active: team.filter((p) => p.slots.length || p.drivers).map(({ id: person, name, drivers, checks: checked, lastSeen }) => ({ id: person, name, drivers, checks: checked, lastSeen })),
+    active: team.filter((p) => p.slots.length || p.drivers).map(({ id: person, name, apps, drivers, checks: checked, lastSeen }) => ({ id: person, name, apps, drivers, checks: checked, lastSeen })),
   });
 });
 admin.get('/fleet', (req, res) => ok(res, { ...checks.fleet(), signIn: portal.hasSignIn(), queue: checks.queueState() }));
@@ -229,7 +229,7 @@ admin.delete('/checks', (req, res) => { checks.stopChecks(); ok(res); });
 
 admin.get('/team', (req, res) => {
   const from = Number(req.query.from) || Date.now() - 864e5;
-  ok(res, { people: people.team({ from, to: Number(req.query.to) || Date.now() }), portalAccount: meta('portalAccount') });
+  ok(res, { zms: checks.zmsState(), people: people.team({ from, to: Number(req.query.to) || Date.now() }), portalAccount: meta('portalAccount') });
 });
 admin.get('/people/:id/work', (req, res) => ok(res, { work: people.personDays(id(req), Date.now() - 14 * 864e5) }));
 admin.post('/people', body('256kb'), (req, res) => (Array.isArray(req.body?.rows) ? ok(res, people.addMany(req.body.rows, WHO)) : ok(res, { id: people.addPerson(req.body || {}, WHO) })));

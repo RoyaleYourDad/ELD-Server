@@ -68,14 +68,14 @@ function convert() {
       const zms = bucket.key.startsWith('zms:');
       const owner = lower(bucket.key.replace(/^zms:/, ''));
       run('INSERT INTO marks VALUES (?, ?, ?, ?, ?)', owner, zms ? 'zms' : 'rtelogs', bucket.revision || 0, bucket.updatedAt || new Date().toISOString(), JSON.stringify(bucket.marks || {}));
-      workFromMarks(owner, bucket.marks || {});
+      workFromMarks(owner, zms ? 'zms' : 'rtelogs', bucket.marks || {});
     }
   }
   const WORDS = { 'config.update': 'Changed the settings', 'employees.create': 'Added a person', 'employees.update': 'Changed a person', 'employees.delete': 'Removed a person', 'tools.update': 'Changed tool', 'tools.create': 'Added tool', 'tools.delete': 'Removed tool', 'tools.import': 'Imported tools' };
   for (const a of lines('audit.jsonl')) {
     const at = ms(a.at);
     if (!at) continue;
-    if (['marks.push', 'registry.handoff'].includes(a.action) && a.target && a.outcome !== 'rejected') pulse(lower(a.target).replace(/^zms:/, ''), 0, at);
+    if (['marks.push', 'registry.handoff'].includes(a.action) && a.target && a.outcome !== 'rejected') pulse(lower(a.target).replace(/^zms:/, ''), /^zms:/i.test(a.target) ? 'zms' : 'rtelogs', 0, at);
     else if (WORDS[a.action]) run("INSERT INTO log (at, who, what, target, detail) VALUES (?, 'Admin', ?, ?, 'From the old server')", at, WORDS[a.action], String(a.target || ''));
   }
 

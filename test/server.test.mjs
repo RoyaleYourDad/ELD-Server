@@ -150,6 +150,32 @@ test('marks: who may, conflicts, rules', async () => {
   assert.deepEqual([feed[0].who, feed[0].kind, feed[0].n, feed[0].alarms, feed[0].driver], ['Ana', 'mark', 2, 1, 'First0 Last-c1']);
 });
 
+test('ZMS is its own app: proof, separate marks, names, counts', async () => {
+  const zms = 'zoe.zms@test.example';
+  const { people } = await good('GET', '/api/admin/team');
+  const ana = people.find((p) => p.name === 'Ana');
+  const ZMS = { 'x-lr-email': zms, 'x-lr-source': 'zms', 'x-lr-token': 'a-zms-token-nobody-can-check' };
+  assert.equal((await call('GET', '/api/lr/marks', undefined, ZMS)).status, 404, 'not on the team list');
+  await good('PATCH', `/api/admin/people/${ana.id}`, { zmsEmail: zms });
+  assert.equal((await call('GET', '/api/lr/marks', undefined, ZMS)).status, 403, 'no proof');
+  assert.equal((await call('GET', '/api/lr/marks', undefined, { ...ZMS, 'x-rtelogs-token': 'wrong-token-0123456789' })).status, 403);
+  // Proof for one person does not open another person's marks.
+  assert.equal((await call('GET', '/api/lr/marks', undefined, { ...ZMS, 'x-lr-email': 'cy@test.example', 'x-rtelogs-token': GOOD })).status, 403);
+  const PROVEN = { ...ZMS, 'x-rtelogs-token': GOOD };
+  assert.deepEqual((await good('GET', '/api/lr/marks', undefined, PROVEN)).marks, {}, 'Rtelogs marks are not mixed in');
+  const marks = { 'zms:12:345': { __meta: { at: 1, markKey: 'zms:12:345' }, 'pickup:1:0': { s: 'ok', ms: Date.now() }, 'shift:2:0': { s: 'alarm', ms: Date.now() } }, 'zms:12:346': { 'pickup:1:0': { s: 'ok', ms: Date.now() } } };
+  await good('PUT', '/api/lr/marks', { marks, baseRevision: 0, names: { 'zms:12:345': ['Omar', 'Farouk'], 'zms:9:999': ['Not', 'Reviewed'] } }, PROVEN);
+  const now = (await good('GET', '/api/admin/team')).people.find((p) => p.name === 'Ana');
+  assert.deepEqual([now.apps.zms.drivers, now.apps.zms.marks, now.apps.rtelogs.drivers, now.apps.rtelogs.marks], [2, 3, 1, 2]);
+  const { feed, status } = await good('GET', '/api/admin/today');
+  assert.deepEqual(feed.filter((w) => w.source === 'zms').map((w) => w.driver).sort(), ['Omar Farouk', 'ZMS driver 346']);
+  assert.equal(feed.filter((w) => w.source === 'rtelogs').length, 1);
+  assert.deepEqual([status.zms.people, status.zms.drivers, status.zms.last > 0], [2, 2, true]);
+  const { drivers } = await good('GET', '/api/admin/fleet');
+  assert.deepEqual(drivers.filter((d) => d.source === 'zms').map((d) => [d.name, d.company]).sort(), [['Omar Farouk', '12'], ['ZMS driver 346', '12']]);
+  await good('PATCH', `/api/admin/people/${ana.id}`, { zmsEmail: '' });
+});
+
 test('checks become problems, and fix themselves', async () => {
   const at = new Date(Date.now() - 30 * HOUR).toISOString();
   const at2 = new Date(Date.now() - 20 * HOUR).toISOString();

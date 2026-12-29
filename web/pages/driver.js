@@ -1,5 +1,5 @@
 // One driver: the log, what is wrong with it, notes, and who worked on it.
-import { ago, full, h, level, plural, when } from '../ui.js';
+import { ago, appTag, full, h, level, plural, when } from '../ui.js';
 import { act, api, draw, link, route } from '../store.js';
 import { logSheet } from '../log-sheet.js';
 
@@ -9,7 +9,8 @@ let showClosed = false;
 
 // The same address the FX Console tool opens.
 function openUrl(d) {
-  if (d.source !== 'rtelogs' || !d.companyUid) return null;
+  if (!d.companyUid) return null;
+  if (d.source === 'zms') return `https://beta.zmseld.com/${encodeURIComponent(d.companyUid)}/logs/driver/${encodeURIComponent(d.uid)}`;
   let day;
   try {
     day = new Date().toLocaleDateString('en-CA', { timeZone: d.tz || 'America/Chicago' });
@@ -46,15 +47,15 @@ function driverSheet({ driver: d, people, signIn }, { reload, checking }) {
   return h('article', { class: 'driver', key: d.uid },
     h('header', {},
       h('div', {}, h('h1', {}, d.name),
-        h('p', { class: 'soft' }, [d.company && h('span', {}, link(`/drivers/${encodeURIComponent(d.companyUid)}`, {}, d.company)), d.check?.truck && h('span', {}, `Truck ${d.check.truck}`), d.publicId && h('span', {}, `ID ${d.publicId}`), d.username && h('span', {}, `Username ${d.username}`), d.source === 'zms' && h('span', {}, 'ZMS')])),
+        h('p', { class: 'soft' }, [appTag(d.source), d.company && h('span', {}, link(`/drivers/${encodeURIComponent(d.companyUid)}`, {}, d.company)), d.check?.truck && h('span', {}, `Truck ${d.check.truck}`), d.publicId && h('span', {}, `ID ${d.publicId}`), d.username && h('span', {}, `Username ${d.username}`), d.source === 'zms' && h('span', {}, `ID ${d.uid}`)])),
       h('div', { class: 'actions' },
-        portal && h('a', { class: 'button', href: portal, target: '_blank', rel: 'noreferrer' }, 'Open in Rtelogs'),
+        portal && h('a', { class: 'button', href: portal, target: '_blank', rel: 'noreferrer' }, d.source === 'zms' ? 'Open in ZMS' : 'Open in Rtelogs'),
         d.source === 'rtelogs' && h('button', { type: 'button', class: d.check ? null : 'main', disabled: checking || !signIn, title: signIn ? null : 'Someone on the team has to open Rtelogs with the extension first', onclick: check }, checking ? 'Checking…' : d.check ? 'Check again' : 'Check the log'))),
     d.check && h('h2', { class: 'part' }, 'The last 8 days'),
     d.check
       ? [logSheet({ duty: d.duty, tz: d.tz, from: d.check.from, to: d.check.to, problems: inWindow, picked, onpick: pick }),
         h('p', { class: 'soft checkline' }, 'Log checked ', when(d.check.at), ` by ${who(d.check.email)}. The marks on the log show where the problems are.`)]
-      : h('div', { class: 'start' }, h('h2', {}, 'This log has not been checked yet'), h('p', {}, d.source === 'rtelogs' ? 'Press "Check the log" to look for problems in the last 8 days: missing certifications, wrong engine hours, wrong odometer and form mistakes.' : 'Open this driver in ZMS and run Log Check in the Review tool. The result then shows here.')),
+      : h('div', { class: 'start' }, h('h2', {}, 'This log has not been checked yet'), h('p', {}, d.source === 'rtelogs' ? 'Press "Check the log" to look for problems in the last 8 days: missing certifications, wrong engine hours, wrong odometer and form mistakes.' : 'The server cannot read ZMS logs. Open this driver in ZMS and use Review there.')),
 
     d.check && h('section', { class: 'problems' },
       h('div', { class: 'sectionhead' }, h('h2', {}, open.length ? `${plural(open.length, 'problem')} to fix` : 'No problems left'),

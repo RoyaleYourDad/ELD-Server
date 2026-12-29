@@ -4,7 +4,8 @@ import { Oops, need } from './errors.js';
 import { checkLog } from './engine.js';
 import { note, undoable } from './log.js';
 import { tell } from './live.js';
-import { findByAnyEmail, pulse } from './people.js';
+import { addWork, findByAnyEmail, pulse } from './people.js';
+import { knowZmsDriver } from './marks.js';
 import { fetchLog, withSignIn } from './portal.js';
 
 const DAY = 864e5;
@@ -14,12 +15,12 @@ const time = (value) => {
   const ms = typeof value === 'number' ? value : Date.parse(value);
   return Number.isFinite(ms) && ms > 0 && ms < 4e12 ? Math.round(ms) : null;
 };
-const nameOf = (d) => [d.first_name, d.last_name].filter(Boolean).join(' ') || d.username || 'Unknown driver';
+const nameOf = (d) => [d.first_name, d.last_name].filter(Boolean).join(' ') || d.username || (d.source === 'zms' ? `ZMS driver ${d.uid}` : 'Unknown driver');
 
 // ---- Saving a check --------------------------------------------------------------
 
 function cleanCheck(input) {
-  const driver = { uid: text(input.driver?.uid, 100), first: text(input.driver?.firstName, 100), last: text(input.driver?.lastName, 100) };
+  const driver = { uid: text(input.driver?.uid, 100), first: text(input.driver?.firstName, 100), last: text(input.driver?.lastName, 100), company: text(input.driver?.company, 100) || null };
   need(driver.uid, 'The check has no driver.');
   const from = time(input.from);
   const to = time(input.to);
@@ -39,13 +40,15 @@ function cleanCheck(input) {
 
 export function saveCheck(input, email = null) {
   const check = cleanCheck(input);
-  const { uid, first, last } = check.driver;
+  const { uid, first, last, company } = check.driver;
+  const { source } = check;
   const now = Date.now();
   const count = (severity) => check.findings.filter((f) => f.severity === severity).length;
   const before = lastCheck(uid);
   const result = tx(() => {
-    run(`INSERT INTO drivers (uid, source, first_name, last_name, active, first_seen) VALUES (?, ?, ?, ?, 1, ?)
-      ON CONFLICT (uid) DO UPDATE SET first_name = COALESCE(NULLIF(first_name, ''), excluded.first_name), last_name = COALESCE(NULLIF(last_name, ''), excluded.last_name)`, uid, check.source, first, last, now);
+    if (source === 'zms') knowZmsDriver({ uid, company, first, last });
+    else run(`INSERT INTO drivers (uid, source, first_name, last_name, active, first_seen) VALUES (?, ?, ?, ?, 1, ?)
+      ON CONFLICT (uid) DO UPDATE SET first_name = COALESCE(NULLIF(first_name, ''), excluded.first_name), last_name = COALESCE(NULLIF(last_name, ''), excluded.last_name)`, uid, source, first, last, now);
     run('INSERT INTO checks (driver_uid, at, email, from_ms, to_ms, tz, high, medium, low, truck, duty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       uid, now, email, check.from, check.to, check.tz, count('high'), count('medium'), count('low'), check.truck, JSON.stringify(check.duty));
     const known = new Map(all('SELECT * FROM problems WHERE driver_uid = ?', uid).map((p) => [p.key, p]));
@@ -73,10 +76,10 @@ export function saveCheck(input, email = null) {
     }
     run('DELETE FROM checks WHERE driver_uid = ? AND id NOT IN (SELECT id FROM checks WHERE driver_uid = ? ORDER BY at DESC LIMIT 30)', uid, uid);
     if (email) {
-      run("INSERT INTO work VALUES (?, ?, ?, 'check', 1, ?)", now, email, uid, check.findings.length);
-      pulse(email, 1);
+      addWork({ email, driver: uid, kind: 'check', alarms: check.findings.length, source });
+      pulse(email, source, 1);
     }
-    if (fixed) run("INSERT INTO work VALUES (?, ?, ?, 'fixed', ?, 0)", now, email || '', uid, fixed);
+    if (fixed) addWork({ email, driver: uid, kind: 'fixed', n: fixed, source });
     const ids = new Map(all('SELECT id, key FROM problems WHERE driver_uid = ?', uid).map((p) => [p.key, p.id]));
     return { found: check.findings.length, added, fixed, ids: check.findings.map((f) => ids.get(f.key)), previous: before ? { at: before.at, by: byName(before.email) } : null };
   });
@@ -92,7 +95,7 @@ export function changeProblem(id, { state, takenBy }, { email = null, who }) {
   if (state !== undefined) {
     need(['open', 'fixed', 'ignored'].includes(state), 'state must be open, fixed or ignored.');
     run('UPDATE problems SET state = ?, closed_at = ?, closed_by = ? WHERE id = ?', state, state === 'open' ? null : Date.now(), state === 'open' ? null : who, id);
-    if (state === 'fixed') run("INSERT INTO work VALUES (?, ?, ?, 'fixed', 1, 0)", Date.now(), email || '', p.driver_uid);
+    if (state === 'fixed') addWork({ email, driver: p.driver_uid, kind: 'fixed', source: get('SELECT source FROM drivers WHERE uid = ?', p.driver_uid)?.source || 'rtelogs' });
   }
   if (takenBy !== undefined) {
     need(takenBy === null || get('SELECT 1 FROM people WHERE id = ?', takenBy), 'Pick someone from the team.');
@@ -147,9 +150,9 @@ export function summary(since) {
 export function feed(since, limit = 80) {
   const names = new Map(all('SELECT name, email, zms_email FROM people').flatMap((p) => [[p.email, p.name], [p.zms_email, p.name]]));
   const lines = [];
-  for (const row of all(`SELECT w.*, d.first_name, d.last_name, d.username, c.name AS company FROM work w LEFT JOIN drivers d ON d.uid = w.driver_uid
+  for (const row of all(`SELECT w.*, w.driver_uid AS uid, d.first_name, d.last_name, d.username, c.name AS company FROM work w LEFT JOIN drivers d ON d.uid = w.driver_uid
     LEFT JOIN companies c ON c.uid = d.company_uid WHERE w.at >= ? ORDER BY w.at DESC LIMIT 4000`, since)) {
-    const same = lines.find((l) => l.email === row.email && l.driverUid === row.driver_uid && l.kind === row.kind && l.first - row.at < 15 * 60000);
+    const same = lines.find((l) => l.email === row.email && l.source === row.source && l.driverUid === row.driver_uid && l.kind === row.kind && l.first - row.at < 15 * 60000);
     if (same) {
       same.n = row.kind === 'check' ? same.n : same.n + row.n;
       same.alarms = row.kind === 'check' ? same.alarms : same.alarms + row.alarms;
@@ -157,10 +160,16 @@ export function feed(since, limit = 80) {
       continue;
     }
     if (lines.length >= limit) break;
-    lines.push({ at: row.at, first: row.at, email: row.email, who: names.get(row.email) || row.email || 'Server', driverUid: row.driver_uid, driver: row.first_name === null ? 'a driver no longer on the list' : nameOf(row), company: row.company, kind: row.kind, n: row.n, alarms: row.alarms });
+    lines.push({ source: row.source, at: row.at, first: row.at, email: row.email, who: names.get(row.email) || row.email || 'Server', driverUid: row.driver_uid, driver: row.first_name === null ? 'a driver no longer on the list' : nameOf(row), company: row.company, kind: row.kind, n: row.n, alarms: row.alarms });
   }
   return lines;
 }
+
+// ZMS has no list and no login on the server: its work comes only from people.
+export const zmsState = () => ({
+  people: get('SELECT COUNT(*) AS n FROM people WHERE zms_email IS NOT NULL').n, last: get("SELECT MAX(at) AS at FROM work WHERE source = 'zms'").at,
+  drivers: get("SELECT COUNT(*) AS n FROM drivers WHERE source = 'zms'").n,
+});
 
 export function fleet() {
   const byUid = (sql) => new Map(all(sql).map((row) => [row.uid, row]));
@@ -170,7 +179,7 @@ export function fleet() {
   const notes = byUid('SELECT driver_uid AS uid, COUNT(*) AS n FROM notes GROUP BY driver_uid');
   const names = new Map(all('SELECT name, email, zms_email FROM people').flatMap((p) => [[p.email, p.name], [p.zms_email, p.name]]));
   return {
-    builtAt: meta('list')?.builtAt || null,
+    zms: zmsState(), builtAt: meta('list')?.builtAt || null,
     companies: all('SELECT uid, name, usdot, tz, trucks, cut FROM companies WHERE active = 1 ORDER BY name COLLATE NOCASE'),
     drivers: all('SELECT * FROM drivers WHERE active = 1 ORDER BY first_name COLLATE NOCASE, last_name COLLATE NOCASE').map((d) => ({
       uid: d.uid, name: nameOf(d), company: d.company_uid, source: d.source, publicId: d.public_id, username: d.username, isNew: d.first_seen > (meta('importedAt') || 0) + DAY && Date.now() - d.first_seen < 7 * DAY,
@@ -190,7 +199,7 @@ export function driverPage(uid) {
     check: checkOut(c), duty: c ? JSON.parse(c.duty) : [], checks: all('SELECT * FROM checks WHERE driver_uid = ? ORDER BY at DESC', uid).map(checkOut),
     problems: all('SELECT * FROM problems WHERE driver_uid = ? ORDER BY log_at DESC LIMIT 300', uid).map(problemOut),
     notes: notesOf(uid),
-    work: all('SELECT at, email, kind, n, alarms FROM work WHERE driver_uid = ? ORDER BY at DESC LIMIT 200', uid),
+    work: all('SELECT at, email, kind, n, alarms, source FROM work WHERE driver_uid = ? ORDER BY at DESC LIMIT 200', uid),
   };
 }
 

@@ -115,8 +115,8 @@ environment.
 | Admin console (`/ui/`) | Admin session |
 
 With `ELD_ACCESS_KEY` set, every "Public" row above also needs the `x-access-key` header
-or an admin session. ZMS marks sync requires the access key and a listed ZMS email,
-because ZMS tokens cannot be handed off.
+or an admin session. ZMS tokens cannot be verified, so ZMS marks need a
+listed ZMS email plus that person's own Rtelogs sign-in (`x-rtelogs-token`) or the access key.
 
 Known limitations, stated rather than hidden:
 

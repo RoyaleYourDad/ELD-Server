@@ -338,7 +338,8 @@ svg path { vector-effect: non-scaling-stroke; }
 .settings > li > div:first-child:not(:only-child) { flex: 1 1 340px; max-width: 62ch; }
 .settings > li > .form { flex: 1; max-width: 420px; }
 .control { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; }
-.browser { flex-basis: 100%; text-align: right; }
+.browser { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; max-width: 360px; margin-top: 6px; }
+.browser button { flex: none; }
 .block { display: block; }
 
 /* On top */

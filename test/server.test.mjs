@@ -532,6 +532,7 @@ test('all tools as a zip: download, edit, check, upload', async () => {
   const files = await get();
   assert.ok(files['HOW TO EDIT.txt'] && files['versions.json'] && files['copy-info/tool.json']);
   assert.deepEqual(Object.keys(await get('?tool=review')).filter((n) => n.endsWith('tool.json')), ['review/tool.json']);
+  const other = await get(); // someone else's copy
   const before = await meta();
   assert.ok((await send(files)).plan.every((t) => t.state === 'same'), 'an untouched copy changes nothing');
   const windows = Object.fromEntries(Object.entries(files).map(([name, text]) => ['my folder/' + name, '\uFEFF' + text.replace(/\r?\n/g, '\r\n')]));
@@ -565,8 +566,44 @@ test('all tools as a zip: download, edit, check, upload', async () => {
   assert.deepEqual(done.published.map((t) => t.id).sort(), ['hello', 'review']);
   assert.match((await good('GET', '/api/tools/review')).tool.files['tools/review/review.css'], /\/\* mine \*\/$/);
   assert.equal((await good('GET', '/api/admin/tools/review/versions')).versions[0].note, 'My change');
-  // An old copy: untouched tools are fine, an edit on an old version is not.
-  assert.equal(row(await send(files), 'review').state, 'same');
-  assert.match(row(await send({ ...files, [css]: 'body{}' }), 'review').problem, /Someone published version/);
-  await good('DELETE', '/api/admin/tools/hello');
+  // The same folder can be edited further. Someone else's older copy cannot overwrite it.
+  assert.equal(row(await send({ ...edited, [css]: 'body{}' }), 'review').state, 'changed');
+  assert.equal(row(await send(other), 'review').state, 'same');
+  assert.match(row(await send({ ...other, [css]: 'body{}' }), 'review').problem, /Someone published version/);
+
+  // Test mode: only the Chrome with the code gets the edit.
+  const state = async () => (await good('GET', '/api/admin/tools')).test;
+  const { code } = await state();
+  const mine = { cookie: '', 'x-eld-admin': '', 'x-access-key': code };
+  const team = { ...mine, 'x-access-key': 'test-000000000000000000000000' };
+  const cssFor = async (headers) => (await good('GET', '/api/tools/review', undefined, headers)).tool.files['tools/review/review.css'];
+  const live = await meta();
+  const save = (all) => good('POST', '/api/admin/tools-test', { files: all });
+  const third = { ...edited, [css]: '/* third */', 'extra/tool.json': hello['hello/tool.json'].replace('"hello"', '"extra"'), 'extra/content.js': '1;', 'extra/style.css': '' };
+  assert.deepEqual((await save(third)).test.tools.map((t) => [t.id, t.arrived]).sort(), [['extra', false], ['review', false]]);
+  assert.equal((await state()).connected, false);
+  const mineNow = (await good('GET', '/api/tools/meta', undefined, mine)).check;
+  assert.match(mineNow, /extra@/);
+  assert.notEqual(mineNow, live);
+  assert.equal((await good('GET', '/api/tools/meta', undefined, team)).check, live, 'the team notices nothing');
+  assert.equal(await cssFor(mine), '/* third */');
+  assert.match(await cssFor(team), /mine/);
+  assert.equal((await call('GET', '/api/tools/extra', undefined, team)).status, 404);
+  assert.equal((await call('GET', '/api/tools/review/background-bundle', undefined, mine)).status, 200);
+  assert.deepEqual([(await state()).connected, (await state()).tools.find((t) => t.id === 'review').arrived], [true, true]);
+  await save(third);
+  assert.equal((await good('GET', '/api/tools/meta', undefined, mine)).check, mineNow, 'saving the same again downloads nothing');
+  assert.match(row(await save({ ...third, [script]: 'let a = ;' }), 'review').problem, /line 1/);
+  assert.match(row(await save({ ...third, 'review/photo.png': null }), 'review').problem, /not a text file/);
+  assert.equal(await cssFor(mine), '/* third */', 'a mistake keeps the last good copy');
+  await good('DELETE', '/api/admin/tools-test');
+  assert.equal((await good('GET', '/api/tools/meta', undefined, mine)).check, live);
+  await save(third);
+  assert.equal((await good('POST', '/api/admin/tools-test/publish', { message: 'Tried it' })).published.length, 2);
+  assert.equal(await cssFor(team), '/* third */');
+  assert.deepEqual((await state()).tools, []);
+  assert.equal(row(await save({ ...third, [css]: '/* fourth */' }), 'review').state, 'changed', 'the folder can be edited further');
+  await good('DELETE', '/api/admin/tools-test');
+  assert.equal((await call('POST', '/api/admin/tools-test', { files: third }, { cookie: '' })).status, 401);
+  for (const id of ['hello', 'extra']) await good('DELETE', `/api/admin/tools/${id}`);
 });

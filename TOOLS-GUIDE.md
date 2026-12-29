@@ -5,17 +5,42 @@ panel, the driver search and the maps. They live on the server. You change them 
 and every PC gets the change by itself. The extension does not need an update.
 
 
-## The short version
+## Edit and test in your own Chrome
 
-1. In the admin, open **Extension tools** and press **Download all**.
-2. Right-click the zip and choose **Extract All**.
+Your Chrome gets your edits. The team keeps the normal tools until you publish.
+
+**Once, to connect your Chrome**
+
+1. In the admin, open **Extension tools** and copy the **test code**.
+2. Open the extension, go to **Settings**, paste it into **Access key** and press **Connect**.
+
+**Every time you want to change something**
+
+1. Press **Download all**. Right-click the zip and choose **Extract All**.
+2. On the same page press **Choose folder** and pick that folder. Keep the page open.
 3. Open a file in a text editor, change it and save it.
    VS Code is a good free editor. Notepad works too. Do not use Word.
-4. Select everything in the folder, right-click, **Send to**, **Compressed (zipped) folder**.
-5. Back in the admin, press **Upload zip**. You see a list of what changed.
-6. If the list is right, press **Publish**.
+4. In the extension press **Sync now**, then reload the log page. You see your change.
+5. Not right yet? Change the file again, save, Sync now, reload.
+6. Happy with it? Press **Publish to everyone**. Or press **Stop test** to go back.
 
-Every PC gets it within about 5 minutes. Pages that are already open need a reload.
+The page tells you when your Chrome has the newest copy. If there is a typing mistake, it
+shows the file and usually the line, and your Chrome keeps the last good copy.
+
+Every other PC gets a published change within about 5 minutes. Pages that are already open
+need a reload.
+
+**To see errors from a tool on a page**, press F12 on the log page and open **Console**.
+
+Marks and notes you save while testing are real, so test on a driver where that is fine.
+
+
+## Without testing, or on another PC
+
+1. Change the files. Then select everything in the folder, right-click, **Send to**,
+   **Compressed (zipped) folder**.
+2. In the admin press **Upload zip**. You see a list of what changed.
+3. Press **Publish to everyone**, or **Test in my Chrome first**.
 
 
 ## If something goes wrong
@@ -23,7 +48,7 @@ Every PC gets it within about 5 minutes. Pages that are already open need a relo
 Open **Extension tools**, click the tool, and press **Restore** on an older version.
 You can also turn a tool off for everyone with its switch.
 
-The server checks your zip first. If there is a typing mistake in the code, it tells you
+The server checks your files first. If there is a typing mistake in the code, it tells you
 the file and the line, and nothing is published. It cannot tell if the tool does the
 right thing, so try your change on a page after you publish.
 
@@ -120,7 +145,7 @@ Make a new folder next to the others, for example `hello`, with these three file
 .hello-note { position: fixed; right: 16px; bottom: 16px; z-index: 9999; padding: 8px 12px; background: #fff; border: 1px solid #ccc; }
 ```
 
-Zip everything and upload it like before. The list says "New tool".
+Save them in the folder you are testing, and your Chrome gets the new tool too.
 
 New tools can work on Rtelogs, ZMS and Fortex. Any other website needs a new version of
 the extension first.
@@ -132,8 +157,8 @@ the extension first.
   delete a tool, click it in the admin and choose **Delete this tool**.
 - **A file you delete inside a tool folder is deleted.** The list shows it as "removed".
 - **One mistake stops the whole upload.** Either everything is published or nothing.
-- **Download a new copy each time.** If someone published after you downloaded, the server
-  says so and does not overwrite their work.
+- **You can keep using the same folder** after you publish. If someone else published in the
+  meantime, the server says so and does not overwrite their work. Then download a new copy.
 - **Some files are in more than one tool**, such as `shared/server-config.js`. Each tool
   has its own copy. If you change one, look if the others need the same change.
 - **Only text files.** Pictures have to be .svg.

@@ -112,6 +112,10 @@ const MIGRATIONS = [
   CREATE INDEX work_pc ON work(pc_id, at) WHERE pc_id IS NOT NULL;
   CREATE INDEX log_pc ON log(pc_id, at) WHERE pc_id IS NOT NULL;
   `,
+  // Edited tools that only the test Chrome gets.
+  `
+  CREATE TABLE tool_tests (tool_id TEXT PRIMARY KEY, meta TEXT NOT NULL, files TEXT NOT NULL, changed TEXT NOT NULL, base INTEGER, stamp TEXT NOT NULL, copy TEXT);
+  `,
 ];
 
 // The PC, person and app the current request came from: { pc, email, source }, so everything it saves can be tied to it.

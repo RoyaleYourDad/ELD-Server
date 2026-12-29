@@ -12,7 +12,8 @@ import * as pcs from './pcs.js';
 import * as people from './people.js';
 import * as portal from './portal.js';
 import * as tools from './tools.js';
-import { planForPage, planZip, publishPlan, toolsZip } from './tool-folder.js';
+import { planFolder, planForPage, publishPlan, published, toolsZip } from './tool-folder.js';
+import * as test from './tool-test.js';
 import { backgroundCode, screenHtml } from './bundle.js';
 import { checkScript } from './check-script.js';
 import { renderPreview } from './engine.js';
@@ -48,7 +49,7 @@ app.use((req, res, next) => {
 app.use('/api', limit(300, byIp));
 app.use(['/api', '/tool-files'], (req, res, next) => {
   const open = req.originalUrl.startsWith('/api/health') || req.originalUrl.startsWith('/api/admin/');
-  if (!settings.accessKey || open || keyIsRight(req) || auth.sessionOf(req)) return next();
+  if (!settings.accessKey || open || keyIsRight(req) || test.isTest(req) || auth.sessionOf(req)) return next();
   throw new Oops(401, 'Access key required.', { code: 'access-key' });
 });
 const body = (size) => express.json({ limit: size });
@@ -94,12 +95,12 @@ app.get('/api/drivers-index', (req, res) => {
 app.get('/api/rtelogs-index/progress', (req, res) => res.json({ ok: true, ...portal.progress, serverTime: new Date().toISOString() }));
 
 app.get('/api/tools/meta', (req, res) => {
-  const list = tools.stamps();
+  const list = test.isTest(req) ? test.stamps() : tools.stamps();
   res.json({ ok: true, ...tools.toolsState(), count: list.length, check: list.map((t) => `${t.id}@${t.stamp}`).join('|') });
 });
-app.get('/api/tools', (req, res) => res.json({ ok: true, schema: 2, ...tools.toolsState(), count: tools.stamps().length, tools: tools.liveTools() }));
+app.get('/api/tools', (req, res) => res.json({ ok: true, schema: 2, ...tools.toolsState(), count: tools.stamps().length, tools: test.isTest(req) ? test.testTools() : tools.liveTools() }));
 const toolOf = (req) => {
-  const tool = tools.liveTool(req.params.id);
+  const tool = test.isTest(req) ? test.testTool(req.params.id) : tools.liveTool(req.params.id);
   if (!tool) throw new Oops(404, 'Tool not found.');
   return tool;
 };
@@ -292,7 +293,7 @@ admin.patch('/copy/buttons/:id', body('16kb'), (req, res) => { copy.changeButton
 admin.delete('/copy/buttons/:id', (req, res) => { copy.removeButton(req.params.id, WHO); ok(res); });
 admin.put('/copy/formats', body('16kb'), (req, res) => { copy.changeFormats(req.body || {}, WHO); ok(res); });
 
-admin.get('/tools', (req, res) => ok(res, { tools: tools.toolList() }));
+admin.get('/tools', (req, res) => ok(res, { tools: tools.toolList(), test: test.testState() }));
 // The tools as a folder: download it, edit it, upload it again.
 admin.get('/tools-zip', (req, res) => {
   const only = req.query.tool ? String(req.query.tool) : null;
@@ -300,10 +301,20 @@ admin.get('/tools-zip', (req, res) => {
   res.attachment(`${only || 'eld-tools'}-${new Date().toISOString().slice(0, 10)}.zip`).type('zip').send(data);
 });
 admin.post('/tools-zip', express.raw({ type: () => true, limit: '16mb' }), async (req, res) => {
-  const plan = await planZip(req.body, verifyTool);
-  if (req.query.publish !== '1') return ok(res, { plan: planForPage(plan) });
-  ok(res, { published: publishPlan(plan, WHO, String(req.query.message || 'Uploaded as a zip')) });
+  const found = await planFolder(req.body, verifyTool);
+  if (req.query.publish !== '1') return ok(res, { plan: planForPage(found.plan) });
+  ok(res, { published: publishPlan(found, WHO, String(req.query.message || 'Uploaded as a zip')) });
 });
+
+// Trying the edited tools in one Chrome first. A folder comes as { files }, or as a zip.
+admin.post('/tools-test', express.json({ limit: '24mb' }), express.raw({ type: 'application/zip', limit: '16mb' }), async (req, res) => {
+  const found = await planFolder(Buffer.isBuffer(req.body) ? req.body : req.body?.files, verifyTool);
+  // With a mistake in it, the test Chrome keeps the last good copy.
+  if (!found.plan.some((row) => row.problem)) test.setTest(found.plan, found.copy);
+  ok(res, { plan: planForPage(found.plan), test: test.testState() });
+});
+admin.post('/tools-test/publish', body('4kb'), (req, res) => ok(res, { published: test.publishTest(WHO, String(req.body?.message || ''), published) }));
+admin.delete('/tools-test', (req, res) => { test.stopTest(); ok(res); });
 admin.get('/tools/:id/versions', (req, res) => ok(res, { versions: tools.versions(req.params.id) }));
 admin.get('/tools/:id/versions/:version', (req, res) => {
   const found = tools.versionOf(req.params.id, Number(req.params.version));

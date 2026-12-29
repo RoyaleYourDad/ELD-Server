@@ -1,8 +1,10 @@
 import { ago, full, h, plural, stamp } from '../ui.js';
+import { canWatch, watchFolder } from '../folder.js';
 import { grid, heading, modal, tabs } from '../grid.js';
 import { act, api, ask, draw, go, link, route, setGuard, toast } from '../store.js';
 
 let data = null;
+let test = null; // { code, seenAt, connected, tools }
 let versions = [];
 let work = null; // the files being edited: { id, base, meta, files, saved }
 let file = null;
@@ -37,7 +39,7 @@ const asFiles = ({ meta, files }) => {
 };
 
 async function load([id]) {
-  data = (await api('GET', '/tools')).tools;
+  ({ tools: data, test } = await api('GET', '/tools'));
   if (!id) return setGuard(null);
   const tool = data.find((t) => t.id === id);
   if (!tool) throw Object.assign(new Error('This tool was removed.'), { status: 404 });
@@ -142,15 +144,86 @@ function zipCheck() {
       row.problem && h('p', { class: 'bad' }, row.problem),
       !row.problem && row.files.length > 0 && h('p', { class: 'soft' }, row.state === 'new' ? plural(row.files.length, 'file') : row.files.map((f) => (f.kind === 'changed' ? f.file : `${f.file} (${f.kind})`)).join(', '))))),
     !problems && count > 0 && h('label', { class: 'plan-note' }, 'What did you change?', h('input', { type: 'text', maxlength: 300, value: pending.note, oninput: (event) => { pending.note = event.target.value; draw(); } })),
-    h('div', { class: 'actions' }, !problems && count > 0 && h('button', { type: 'button', class: 'main', disabled: busy, onclick: publishZip }, busy ? 'Publishing…' : `Publish ${plural(count, 'tool')}`), h('button', { type: 'button', onclick: close }, !problems && count ? 'Cancel' : 'Close')));
+    h('div', { class: 'actions' }, !problems && count > 0 && h('button', { type: 'button', class: 'main', disabled: busy, onclick: publishZip }, busy ? 'Publishing…' : 'Publish to everyone'), !problems && count > 0 && h('button', { type: 'button', disabled: busy, onclick: testZip }, 'Test in my Chrome first'), h('button', { type: 'button', onclick: close }, !problems && count ? 'Cancel' : 'Close')));
 }
 const zipLink = (label, id) => h('a', { class: 'button', href: `/api/admin/tools-zip${id ? `?tool=${encodeURIComponent(id)}` : ''}`, download: '' }, label);
-const howTo = () => h('section', { class: 'howto' }, h('h2', {}, 'Edit the tools on your PC'), h('ol', {},
-  h('li', {}, 'Press Download all. Right-click the zip and choose Extract All.'),
-  h('li', {}, 'Every tool has its own folder. Open its files in a text editor, change them and save. HOW TO EDIT.txt says what each file does.'),
-  h('li', {}, 'Select everything in the folder, right-click, Send to, Compressed (zipped) folder.'),
-  h('li', {}, 'Press Upload zip. You see what changed before anyone gets it.')),
-  h('p', { class: 'soft' }, 'If something goes wrong, open the tool here and press Restore on an older version.'));
+
+// ---- Trying edits in your own Chrome ----
+
+let folder = null; // { name, stop } while a folder on this PC is watched
+let folderAt = 0; // when its files last arrived
+let folderProblems = [];
+let testNote = '';
+async function sendFolder(files) {
+  try {
+    const reply = await api('POST', '/tools-test', { files });
+    ({ test } = reply);
+    folderProblems = reply.plan.filter((row) => row.problem).map((row) => `${row.name}: ${row.problem}`);
+    folderAt = Date.now();
+  } catch (err) {
+    if (!err.status) throw err; // not reachable: the next look tries again
+    folderProblems = [err.message];
+  }
+  draw();
+}
+async function pickFolder() {
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker({ id: 'eld-tools' });
+  } catch (err) {
+    return err.name === 'AbortError' ? undefined : toast('Chrome did not open that folder. Pick the folder you extracted.', { bad: true });
+  }
+  folder?.stop();
+  folderAt = 0;
+  folderProblems = [];
+  const mine = { name: dir.name, stop() {} };
+  folder = mine;
+  draw();
+  mine.stop = await watchFolder(dir, sendFolder, (err) => { folderProblems = [err.message]; draw(); });
+}
+const leaveFolder = () => { folder?.stop(); folder = null; folderProblems = []; draw(); };
+async function testZip() {
+  busy = true;
+  draw();
+  await act(() => api('POST', '/tools-test', pending.file), 'Ready to test. Press Sync now in the extension, then reload the log page.', (reply) => { ({ test } = reply); pending = null; });
+  busy = false;
+  draw();
+}
+async function publishTest() {
+  busy = true;
+  draw();
+  await act(() => api('POST', '/tools-test/publish', { message: testNote.trim() }), 'Published. Everyone gets it within 5 minutes.', async () => { testNote = ''; work = null; await reload(); });
+  busy = false;
+  draw();
+}
+async function stopTest() {
+  leaveFolder();
+  await act(() => api('DELETE', '/tools-test'), 'Test stopped. Your Chrome goes back to the normal tools within a minute.', reload);
+}
+const copyCode = () => navigator.clipboard.writeText(test.code).then(() => toast('Test code copied.'), () => toast('Select the code and copy it yourself.', { bad: true }));
+const clock = (at) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
+const tryOut = () => h('section', { class: 'howto', key: 'try' }, h('h2', {}, 'Edit and test on your PC'),
+  h('p', {}, 'Only the Chrome with your test code gets your edits. The team keeps the normal tools until you publish.'),
+  h('ol', {},
+    h('li', {}, h('b', {}, 'Connect your Chrome, only once.'), ' Open the extension, go to Settings, paste this into Access key and press Connect.',
+      h('div', { class: 'actions' }, h('code', {}, test.code), h('button', { type: 'button', onclick: copyCode }, 'Copy'), h('span', { class: test.connected ? 'good' : 'soft' }, test.connected ? `Connected, last checked ${clock(test.seenAt)}` : 'Not connected yet'))),
+    h('li', {}, h('b', {}, 'Get the files.'), ' Press Download all, right-click the zip and choose Extract All. HOW TO EDIT.txt says what each file does.'),
+    h('li', {}, h('b', {}, 'Choose that folder here.'), ' Keep this page open while you work.',
+      h('div', { class: 'actions' }, canWatch()
+        ? folder ? [h('span', { class: folderProblems.length ? 'bad' : 'good' }, folderAt ? `Watching ${folder.name}, last read ${clock(folderAt)}` : `Reading ${folder.name}…`), h('button', { type: 'button', onclick: leaveFolder }, 'Stop watching')]
+          : h('button', { type: 'button', class: 'main', onclick: pickFolder }, 'Choose folder')
+        : h('span', { class: 'soft' }, 'This works in Chrome, on localhost or an https address. Here, zip the folder, press Upload zip and choose Test in my Chrome first.'))),
+    h('li', {}, h('b', {}, 'Change a file and save it.'), ' Then press Sync now in the extension and reload the log page.')),
+  folderProblems.length > 0 && h('div', { class: 'testing', role: 'status' }, h('b', { class: 'bad' }, 'Fix this, then save the file again'), folderProblems.map((text) => h('p', { key: text }, text)), test.tools.length > 0 && h('p', { class: 'soft' }, 'Your Chrome keeps the last good copy until then.')),
+  test.tools.length > 0 ? h('div', { class: 'testing' }, h('b', {}, 'In your Chrome only'),
+    h('ul', { class: 'plan' }, test.tools.map((t) => h('li', { key: t.id }, h('div', {}, h('b', {}, t.name), h('span', { class: t.arrived ? 'good' : 'soft' }, t.arrived ? 'Your Chrome has it. Reload the log page.' : 'Waiting for your Chrome. Press Sync now in the extension.')),
+      h('p', { class: 'soft' }, `Saved ${clock(t.at)}: ${t.files.slice(0, 8).map((f) => (f.kind === 'changed' ? f.file : `${f.file} (${f.kind})`)).join(', ')}${t.files.length > 8 ? ` and ${t.files.length - 8} more` : ''}`)))),
+    h('p', { class: 'soft' }, 'Marks and notes you save while testing are real.'),
+    h('div', { class: 'actions' }, h('input', { type: 'text', maxlength: 300, placeholder: 'What did you change?', 'aria-label': 'What did you change?', value: testNote, oninput: (event) => { testNote = event.target.value; draw(); } }),
+      h('button', { type: 'button', class: 'main', disabled: busy || folderProblems.length > 0, onclick: publishTest }, 'Publish to everyone'), h('button', { type: 'button', onclick: stopTest }, 'Stop test')))
+    : folder && folderAt > 0 && !folderProblems.length && h('p', { class: 'soft' }, 'The folder is the same as the tools in use. Change a file and save it.'),
+  h('p', { class: 'soft' }, 'If a published change goes wrong, open the tool above and press Restore on an older version.'));
 
 const mounted = (options) => (node) => {
   let made = null;
@@ -208,9 +281,9 @@ function view() {
     grid({ id: 'tools', rows: data, what: null, columns: [
       { id: 'name', name: 'Tool', class: 'wide text', cell: (t) => [link(`/tools/${t.id}`, { class: 'name' }, t.meta.name), h('p', { class: 'sub' }, about(t))] }, { id: 'version', name: 'Version', num: true, cell: (t) => String(t.version) },
       { id: 'at', name: 'Updated', cell: (t) => stamp(Date.parse(t.stamp)) }, { id: 'by', name: 'By', cell: (t) => t.by }, { id: 'on', name: 'Status', cell: onOff }] }),
-    howTo(),
+    tryOut(),
     pending && zipCheck(),
   ];
 }
 
-export const tools = { id: 'tools', nav: '/tools', topics: ['tools'], title: () => data.find((t) => t.id === route.parts[0])?.meta.name || 'Extension tools', load, view, fresh: ([id]) => !data || (Boolean(id) && work?.id !== id) };
+export const tools = { id: 'tools', nav: '/tools', topics: ['tools', 'tooltest'], title: () => data.find((t) => t.id === route.parts[0])?.meta.name || 'Extension tools', load, view, fresh: ([id]) => !data || (Boolean(id) && work?.id !== id) };

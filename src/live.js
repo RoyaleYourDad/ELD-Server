@@ -2,15 +2,20 @@
 const pages = new Set();
 const build = Date.now(); // pages opened before a restart reload to get the new version
 
-export function subscribe(req, res) {
+export function subscribe(req, res, stillSignedIn) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
   res.write(`retry: 3000\n\ndata: ${JSON.stringify({ topic: 'hello', build })}\n\n`);
   pages.add(res);
-  const beat = setInterval(() => res.write(': \n\n'), 25000);
-  req.on('close', () => {
+  const leave = () => {
     clearInterval(beat);
     pages.delete(res);
-  });
+  };
+  const beat = setInterval(() => {
+    if (stillSignedIn()) return res.write(': \n\n');
+    leave();
+    return res.end(); // the page then asks for the password
+  }, 25000);
+  req.on('close', leave);
 }
 
 // topic: which data changed (board, fleet, team, copy, tools, server).

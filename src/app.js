@@ -230,7 +230,7 @@ function status() {
   };
 }
 
-admin.get('/live', subscribe);
+admin.get('/live', (req, res) => subscribe(req, res, () => auth.stillSignedIn(req.admin)));
 const everyone = () => all('SELECT id, name, email, zms_email FROM people ORDER BY name COLLATE NOCASE');
 const period = (req) => ({ from: Number(req.query.from) || Date.now() - 864e5, to: Number(req.query.to) || Date.now() + 1000 });
 

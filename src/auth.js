@@ -7,8 +7,7 @@ import { settings } from './settings.js';
 
 const pbkdf2 = promisify(crypto.pbkdf2);
 const ITERATIONS = 250000;
-const IDLE_MS = 7 * 864e5;
-const MAX_AGE_MS = 30 * 864e5;
+const MAX_AGE_MS = 4 * 36e5; // counted from signing in, also while someone is working
 const COOKIE = 'admin_token';
 const TRIES = 5;
 const LOCK_MS = 30000;
@@ -54,10 +53,13 @@ export function sessionOf(req) {
   if (!token) return null;
   const row = get('SELECT * FROM admin_sessions WHERE id = ?', sha(token));
   const now = Date.now();
-  if (!row || now - row.seen_at > IDLE_MS || now - row.created_at > MAX_AGE_MS) return null;
+  if (!row || now - row.created_at >= MAX_AGE_MS) return null;
   if (now - row.seen_at > 60000) run('UPDATE admin_sessions SET seen_at = ?, ip = ? WHERE id = ?', now, req.ip || '', row.id);
   return row;
 }
+
+// For connections that stay open: is this sign-in still good?
+export const stillSignedIn = ({ id }) => Boolean(get('SELECT 1 FROM admin_sessions WHERE id = ? AND created_at > ?', id, Date.now() - MAX_AGE_MS));
 
 export function requireAdmin(req, res, next) {
   req.admin = sessionOf(req);
@@ -82,7 +84,7 @@ export async function signIn(req, res) {
     throw new Oops(401, 'Wrong password.');
   }
   failures.delete(req.ip);
-  run('DELETE FROM admin_sessions WHERE seen_at < ? OR created_at < ?', Date.now() - IDLE_MS, Date.now() - MAX_AGE_MS);
+  run('DELETE FROM admin_sessions WHERE created_at <= ?', Date.now() - MAX_AGE_MS);
   return openSession(req, res);
 }
 
@@ -110,6 +112,6 @@ export function signOut(req, res) {
   res.setHeader('set-cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
 }
 
-export const listSessions = (current) => all('SELECT * FROM admin_sessions WHERE seen_at > ? ORDER BY seen_at DESC', Date.now() - IDLE_MS)
+export const listSessions = (current) => all('SELECT * FROM admin_sessions WHERE created_at > ? ORDER BY seen_at DESC', Date.now() - MAX_AGE_MS)
   .map((row) => ({ id: row.id.slice(0, 16), createdAt: row.created_at, seenAt: row.seen_at, ip: row.ip, agent: row.agent, current: row.id === current.id }));
 export const endSession = (id) => run('DELETE FROM admin_sessions WHERE substr(id, 1, 16) = ?', id).changes > 0;

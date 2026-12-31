@@ -1,6 +1,7 @@
 // npm test. Runs a real server on a spare port with a temporary folder.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -85,6 +86,22 @@ test('a signed-in browser is saved without the names of other programs', async (
   const { sessions } = (await call('GET', '/api/admin/server', undefined, { cookie: '', 'x-admin-token': token })).json;
   assert.equal(sessions.find((s) => s.current).agent, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0');
   await call('POST', '/api/admin/logout', undefined, { cookie: '', 'x-admin-token': token });
+});
+
+test('a sign-in ends after 4 hours, also when it is in use', async () => {
+  const { token } = (await call('POST', '/api/admin/extension-token', { password: 'a long test password' }, { cookie: '' })).json;
+  const mine = { cookie: '', 'x-admin-token': token };
+  const age = (ms) => {
+    const db = new DatabaseSync(path.join(dir, 'eld.db'));
+    db.prepare('UPDATE admin_sessions SET created_at = ?, seen_at = ? WHERE id = ?').run(Date.now() - ms, Date.now(), createHash('sha256').update(token).digest('hex'));
+    db.close();
+  };
+  age(4 * HOUR - 60000);
+  await good('GET', '/api/admin/overview', undefined, mine);
+  age(4 * HOUR);
+  const ended = await call('GET', '/api/admin/overview', undefined, mine);
+  assert.deepEqual([ended.status, ended.json.code], [401, 'signin']);
+  await good('GET', '/api/admin/overview'); // other sign-ins go on
 });
 
 test('five wrong passwords lock that address for a while', async () => {

@@ -89,7 +89,8 @@ All of these are optional. Copy `.env.example` to `.env`, change it and restart 
 What is protected with or without a key:
 
 - The team list, all admin pages and every change to tools or settings need the admin password.
-  Five wrong passwords lock that address for 30 seconds.
+  Five wrong passwords lock that address for 30 seconds. The admin signs out by itself 4 hours
+  after signing in.
 - The extension only gets the details of the person signed in on that PC. Marks, notes and
   problems need that person's own Rtelogs login. ZMS logins cannot be checked, so on ZMS a
   person proves who they are with their Rtelogs login or the access key.

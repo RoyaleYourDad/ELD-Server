@@ -28,6 +28,7 @@ server.once('error', (err) => {
   server.listen(settings.port, settings.host);
 });
 server.listen(settings.port, settings.host === '0.0.0.0' ? '::' : settings.host);
+server.requestTimeout = 30 * 60000; // a large backup on a slow connection
 server.on('listening', () => {
   console.log(`ELD Tools server: ${settings.tlsCert ? 'https' : 'http'}://localhost:${settings.port}`);
   if (!hasPassword()) console.log('Open it in a browser and choose the admin password.');

@@ -82,6 +82,18 @@ setLoader(async (moved) => {
 let source = null;
 let build = null; // the server this page was loaded from
 let later = null;
+// A page that is slow to load is updated less often, so it does not keep the server busy.
+let wait = 250;
+async function update() {
+  const start = performance.now();
+  try {
+    await refresh();
+  } finally {
+    wait = Math.min(30000, Math.max(250, (performance.now() - start) * 10));
+    later = null;
+  }
+}
+
 function listen() {
   if (source) return;
   source = new EventSource('/api/admin/live');
@@ -112,7 +124,7 @@ function listen() {
     const { page } = route;
     if (!page || !app.signedIn) return;
     if (page.live?.(message)) return draw();
-    if (page.topics.includes(message.topic) && !later) later = setTimeout(() => { later = null; refresh(); }, 250);
+    if (page.topics.includes(message.topic) && !later) later = setTimeout(update, wait);
   };
 }
 

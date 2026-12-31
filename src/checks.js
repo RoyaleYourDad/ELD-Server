@@ -177,8 +177,6 @@ export function summary(since) {
   const one = (sql, ...params) => Object.values(get(sql, ...params))[0] || 0;
   return {
     checked: one('SELECT COUNT(DISTINCT driver_uid) FROM checks WHERE at >= ?', since),
-    reviewed: one("SELECT COUNT(DISTINCT driver_uid) FROM work WHERE kind = 'mark' AND at >= ?", since),
-    fixed: one("SELECT SUM(n) FROM work WHERE kind = 'fixed' AND at >= ?", since),
     everChecked: one("SELECT COUNT(DISTINCT c.driver_uid) FROM checks c JOIN drivers d ON d.uid = c.driver_uid WHERE d.active = 1 AND d.source = 'rtelogs'"),
     drivers: one("SELECT COUNT(*) FROM drivers WHERE active = 1 AND source = 'rtelogs'"),
   };
@@ -208,14 +206,16 @@ export function feed(since, limit = 80, until = Date.now() + 1000) {
 
 // ZMS has no list and no login on the server: its work comes only from people.
 export const zmsState = () => ({
-  people: get('SELECT COUNT(*) AS n FROM people WHERE zms_email IS NOT NULL').n, last: get("SELECT MAX(at) AS at FROM work WHERE source = 'zms'").at,
+  people: get('SELECT COUNT(*) AS n FROM people WHERE zms_email IS NOT NULL').n, last: get("SELECT MAX(at) AS at FROM work INDEXED BY work_zms WHERE source = 'zms'").at,
   drivers: get("SELECT COUNT(*) AS n FROM drivers WHERE source = 'zms'").n,
 });
 
 export function fleet() {
   const byUid = (sql) => new Map(all(sql).map((row) => [row.uid, row]));
   const checked = byUid('SELECT driver_uid AS uid, MAX(at) AS at FROM checks GROUP BY driver_uid');
-  const worked = byUid("SELECT driver_uid AS uid, MAX(at) AS at, email FROM work WHERE kind = 'mark' GROUP BY driver_uid");
+  // Asked per driver: grouping the whole work history takes many seconds once it is long.
+  const worked = byUid(`SELECT d.uid, w.at, w.email FROM drivers d JOIN work w
+    ON w.rowid = (SELECT rowid FROM work INDEXED BY work_driver WHERE driver_uid = d.uid AND kind = 'mark' ORDER BY at DESC LIMIT 1) WHERE d.active = 1`);
   const open = byUid("SELECT driver_uid AS uid, SUM(severity = 'high') AS high, COUNT(*) AS n FROM problems WHERE state = 'open' GROUP BY driver_uid");
   const notes = byUid('SELECT driver_uid AS uid, COUNT(*) AS n FROM notes GROUP BY driver_uid');
   const names = new Map(all('SELECT name, email, zms_email FROM people').flatMap((p) => [[p.email, p.name], [p.zms_email, p.name]]));

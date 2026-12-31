@@ -679,6 +679,10 @@ test('a backup can be uploaded and put back', async () => {
 
   assert.equal((await send(file, '?go=1', { cookie: '' })).status, 401);
   assert.equal((await send(Buffer.from('{"old":"json"}'), '?go=1')).status, 400);
+  assert.equal((await send(Buffer.alloc(0), '?go=1')).status, 400);
+  assert.equal((await send(Buffer.alloc(3e6, 'x'))).status, 400);
+  const [one, two] = await Promise.all([send(file), send(file)]);
+  assert.ok([one, two].every((r) => [200, 409].includes(r.status)) && [one, two].some((r) => r.status === 200), 'two uploads at once do not mix');
   const broken = Buffer.from(file);
   broken.fill(7, 4096);
   assert.equal((await send(broken, '?go=1')).status, 400);

@@ -1,6 +1,8 @@
 // Puts an uploaded backup in place of today's data, without a restart.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { LATEST, all, db, get, meta, migrate, run, setMeta, tx } from './db.js';
 import { Oops, need } from './errors.js';
@@ -17,6 +19,7 @@ const KEEP_TABLES = ['admin_sessions', 'tool_tests'];
 const KEEP_META = ['password', 'backedUpAt', 'testCode', 'testCodeAt', 'testCodeOn'];
 const tablesOf = (file) => file.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
 const columnsOf = (file, table) => file.prepare(`PRAGMA table_info("${table}")`).all().map((column) => column.name);
+const MAX_BYTES = 4 * 1024 ** 3;
 const bad = (why) => new Oops(400, `${why} Nothing was changed.`);
 
 const summary = (file) => {
@@ -87,15 +90,47 @@ function replaceAll() {
   });
 }
 
-// data: the uploaded file. Without go it only says what is in it.
-export function restore(data, { go = false, who, backUp }) {
-  need(Buffer.isBuffer(data) && data.length > 0, 'Pick a backup file.');
-  if (data.subarray(0, 15).toString('latin1') !== 'SQLite format 3') throw bad('This is not a backup file. Pick a file that ends in .db, downloaded from this page.');
-  const name = path.join(settings.dataDir, `uploaded-${process.pid}.tmp`);
-  const clean = () => { for (const end of ['', '-wal', '-shm', '-journal']) fs.rmSync(name + end, { force: true }); };
-  clean();
+// Straight to disk, because a backup can be larger than the memory. Stops early if it is not one.
+async function receive(upload, name) {
+  let size = 0;
+  let start = Buffer.alloc(0);
+  const check = () => { if (start.toString('latin1') !== 'SQLite format 3') throw bad('This is not a backup file. Pick a file that ends in .db, downloaded from this page.'); };
+  const look = new Transform({
+    transform(part, encoding, next) {
+      try {
+        size += part.length;
+        if (size > MAX_BYTES) throw new Oops(413, 'This file is too large. Nothing was changed.');
+        if (start.length < 15) {
+          start = Buffer.concat([start, part.subarray(0, 15 - start.length)]);
+          if (start.length === 15) check();
+        }
+        next(null, part);
+      } catch (err) {
+        next(err);
+      }
+    },
+  });
   try {
-    fs.writeFileSync(name, data);
+    // The connection stays open after a refusal, so the reason can be sent.
+    await pipeline(upload.iterator({ destroyOnReturn: false }), look, fs.createWriteStream(name));
+  } catch (err) {
+    upload.resume();
+    throw err;
+  }
+  need(size > 0, 'Pick a backup file.');
+  check();
+}
+
+let busy = false;
+// upload: the request with the file. Without go it only says what is in it.
+export async function restore(upload, { go = false, who, backUp }) {
+  if (busy) throw new Oops(409, 'Another backup is being uploaded. Try again when it is done.');
+  const name = path.join(settings.dataDir, 'uploaded-backup.tmp');
+  const clean = () => { for (const end of ['', '-wal', '-shm', '-journal']) fs.rmSync(name + end, { force: true }); };
+  busy = true;
+  try {
+    clean();
+    await receive(upload, name);
     const found = inspect(name);
     if (!go) return { found, now: summary(db) };
     if (queueState().now !== null || progress.running) throw new Oops(409, 'The server is checking logs or updating the driver list. Try again when it is done.');
@@ -119,6 +154,7 @@ export function restore(data, { go = false, who, backUp }) {
     for (const topic of ['board', 'fleet', 'team', 'copy', 'tools', 'tooltest', 'server']) tell(topic);
     return { found, saved };
   } finally {
+    busy = false;
     clean();
   }
 }

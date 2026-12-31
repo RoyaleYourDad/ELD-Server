@@ -116,6 +116,10 @@ const MIGRATIONS = [
   `
   CREATE TABLE tool_tests (tool_id TEXT PRIMARY KEY, meta TEXT NOT NULL, files TEXT NOT NULL, changed TEXT NOT NULL, base INTEGER, stamp TEXT NOT NULL, copy TEXT);
   `,
+  // Finding the newest ZMS work does not read the whole history.
+  `
+  CREATE INDEX work_zms ON work(at) WHERE source = 'zms';
+  `,
 ];
 
 // The PC, person and app the current request came from: { pc, email, source }, so everything it saves can be tied to it.

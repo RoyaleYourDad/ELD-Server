@@ -19,7 +19,7 @@ import { checkScript } from './check-script.js';
 import { renderPreview } from './engine.js';
 import { subscribe, tell } from './live.js';
 import { note, recentLog, takeUndo, undo } from './log.js';
-import { marksOf, saveMarks } from './marks.js';
+import { changedMarks, marksOf, saveChanges, saveMarks } from './marks.js';
 import { restore } from './restore.js';
 import { keyIsRight, signedInPerson, staff } from './staff.js';
 
@@ -171,6 +171,17 @@ app.get('/api/lr/marks', byPerson, fromTeam((req, res, { email, source }) => {
 }));
 app.put('/api/lr/marks', byPerson, body('2mb'), fromTeam((req, res, { email, source }) => {
   res.json(saveMarks(email, source, req.body || {}));
+}));
+
+// The same, but only for the drivers that changed.
+app.post('/api/lr/marks/save', byPerson, body('2mb'), fromTeam((req, res, { email, source }) => {
+  res.json(saveChanges(email, source, req.body || {}));
+}));
+app.post('/api/lr/marks/load', byPerson, body('512kb'), fromTeam((req, res, { email, source }) => {
+  const { etag, body: marks } = changedMarks(email, source, req.body || {});
+  res.set('etag', etag);
+  if (req.get('if-none-match') === etag) return res.status(304).end();
+  res.json(marks);
 }));
 
 // New in this server: shared checks, problems and notes.

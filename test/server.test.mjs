@@ -98,7 +98,7 @@ test('a sign-in ends after 4 hours, also when it is in use', async () => {
   };
   age(4 * HOUR - 60000);
   await good('GET', '/api/admin/overview', undefined, mine);
-  age(4 * HOUR);
+  age(4 * HOUR + 1000); // two programs' clocks can differ by a few ms
   const ended = await call('GET', '/api/admin/overview', undefined, mine);
   assert.deepEqual([ended.status, ended.json.code], [401, 'signin']);
   await good('GET', '/api/admin/overview'); // other sign-ins go on
@@ -544,6 +544,46 @@ test('saving marks again does not count old work again', async () => {
   assert.equal(await stops(), before + 2);
   await put({ 'c1-d0': { c: mark(2, 'alarm') } });
   assert.deepEqual(Object.keys((await good('GET', '/api/lr/marks', null, headers)).marks['c1-d0']), ['c'], 'a cleared mark is cleared');
+});
+
+test('marks: only the drivers that changed are sent', async () => {
+  // The server and the Review tool must give the same marks the same ID.
+  const code = (text) => /export function groupId\(group\) (\{[\s\S]*?\n\})/.exec(text.replaceAll('\r\n', '\n'))[1];
+  const review = JSON.parse(fs.readFileSync(path.join(ROOT, 'seed', 'tools.json'), 'utf8')).tools.find((t) => t.id === 'review');
+  const source = code(fs.readFileSync(path.join(ROOT, 'src', 'marks.js'), 'utf8'));
+  assert.equal(code(review.files['shared/marks-background.js']), source);
+  const groupId = new Function('group', source);
+  const idsOf = (marks) => Object.fromEntries(Object.entries(marks).map(([driver, group]) => [driver, groupId(group)]));
+
+  const headers = { ...ANA, cookie: '', 'x-eld-admin': '' };
+  const mark = (s = 'ok') => ({ s, t: '10:00', ms: Date.now() - HOUR });
+  const now = await good('GET', '/api/lr/marks', null, headers);
+  const marks = { d1: { __meta: { at: 1 }, a: mark() }, d2: { a: mark('alarm') }, d3: { a: 'ok' } };
+  let { revision } = await good('PUT', '/api/lr/marks', { marks, baseRevision: now.revision }, headers);
+
+  const save = (changed, base = revision) => call('POST', '/api/lr/marks/save', { marks: changed, ids: idsOf(marks), baseRevision: base }, headers);
+  marks.d2 = { ...marks.d2, b: mark() };
+  delete marks.d3;
+  const saved = await save({ d2: marks.d2 });
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(saved.json.revision, revision + 1);
+  const all = await call('GET', '/api/lr/marks', undefined, headers);
+  assert.deepEqual(all.json.marks, marks, 'one driver sent, one removed, one untouched');
+  assert.equal(all.headers.get('etag'), saved.json.etag);
+
+  assert.equal((await save({}, revision)).json.serverRevision, revision + 1, 'saved by another PC since');
+  revision += 1;
+  marks.d1 = { ...marks.d1, c: mark() };
+  const missed = await save({});
+  assert.deepEqual([missed.status, missed.json.code], [409, 'send-all'], 'a change that was not sent is found');
+  assert.equal((await save({ d1: { x: 'maybe' } })).status, 400);
+
+  const load = (ids, more = {}) => call('POST', '/api/lr/marks/load', { ids }, { ...headers, ...more });
+  const part = (await load({ ...idsOf(all.json.marks), d2: 'other' })).json;
+  assert.deepEqual([Object.keys(part.marks), Object.keys(part.ids), part.revision], [['d2'], ['d1', 'd2'], revision]);
+  assert.deepEqual((await load({})).json.marks, all.json.marks);
+  assert.equal((await load({}, { 'if-none-match': saved.json.etag })).status, 304);
+  assert.equal((await call('POST', '/api/lr/marks/load', { ids: {} }, { ...headers, 'x-lr-token': 'other-token-0123456789' })).status, 403);
 });
 
 test('the staff list is only for admins', async () => {
